@@ -45,6 +45,13 @@ type ReportRoutes interface {
 	List(c *gin.Context)
 }
 
+// TrailRoutes are the /trails endpoints.
+type TrailRoutes interface {
+	Get(c *gin.Context)
+	ListByUser(c *gin.Context)
+	Create(c *gin.Context)
+}
+
 // Deps are the handlers and middlewares the server is built from.
 type Deps struct {
 	Users UserRoutes
@@ -54,6 +61,8 @@ type Deps struct {
 	// Reports serves POST /reports and GET /moderation/reports. Nil leaves
 	// those routes out.
 	Reports ReportRoutes
+	// Trails serves /trails. Nil leaves those routes out.
+	Trails TrailRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
 	ReportRateLimit gin.HandlerFunc
 	// Authenticate rejects requests without a valid access token.
@@ -91,6 +100,9 @@ func NewServer(deps Deps) (*Server, error) {
 		// Fail closed: the moderation and report routes must never be served
 		// unguarded.
 		return nil, errors.New("moderation and report routes need Authenticate and RequireModerator")
+	}
+	if deps.Trails != nil && deps.Authenticate == nil {
+		return nil, errors.New("trail routes need Authenticate")
 	}
 
 	router := gin.New()
@@ -147,6 +159,13 @@ func (s *Server) registerRoutes() {
 	activeUsers.GET("/me", d.Users.GetMe)
 	activeUsers.PUT("/me", d.Users.UpdateMe)
 	activeUsers.GET("/:id", d.Users.Get)
+
+	if d.Trails != nil {
+		trails := v1.Group("/trails", d.Authenticate, orNext(d.RejectBanned))
+		trails.GET("", d.Trails.ListByUser)
+		trails.POST("", d.Trails.Create)
+		trails.GET("/:id", d.Trails.Get)
+	}
 
 	if d.Reports != nil {
 		reports := v1.Group("/reports", d.Authenticate, orNext(d.RejectBanned), orNext(d.ReportRateLimit))
