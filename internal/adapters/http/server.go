@@ -63,6 +63,12 @@ type TrailRoutes interface {
 	Create(c *gin.Context)
 }
 
+// SpeciesRoutes are the /species endpoints.
+type SpeciesRoutes interface {
+	List(c *gin.Context)
+	Get(c *gin.Context)
+}
+
 // Deps are the handlers and middlewares the server is built from.
 type Deps struct {
 	Users UserRoutes
@@ -76,6 +82,8 @@ type Deps struct {
 	Photos PhotoRoutes
 	// Trails serves /trails. Nil leaves those routes out.
 	Trails TrailRoutes
+	// Species serves /species. Nil leaves those routes out.
+	Species SpeciesRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
 	ReportRateLimit gin.HandlerFunc
 	// Authenticate rejects requests without a valid access token.
@@ -119,6 +127,9 @@ func NewServer(deps Deps) (*Server, error) {
 	}
 	if deps.Trails != nil && deps.Authenticate == nil {
 		return nil, errors.New("trail routes need Authenticate")
+	}
+	if deps.Species != nil && deps.Authenticate == nil {
+		return nil, errors.New("species routes need Authenticate")
 	}
 
 	router := gin.New()
@@ -187,6 +198,12 @@ func (s *Server) registerRoutes() {
 		trails.GET("", d.Trails.ListByUser)
 		trails.POST("", middleware.MaxBodyBytes(maxTrailBodyBytes), d.Trails.Create)
 		trails.GET("/:id", d.Trails.Get)
+	}
+
+	if d.Species != nil {
+		speciesGroup := v1.Group("/species", d.Authenticate, orNext(d.RejectBanned))
+		speciesGroup.GET("", d.Species.List)
+		speciesGroup.GET("/:id", d.Species.Get)
 	}
 
 	if d.Reports != nil {
