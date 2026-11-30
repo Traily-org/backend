@@ -19,9 +19,17 @@ const (
 
 // Config is the application configuration, read from the environment.
 type Config struct {
-	Port string
-	DB   DBConfig
-	Auth AuthConfig
+	Port    string
+	DB      DBConfig
+	Auth    AuthConfig
+	Storage StorageConfig
+	// CORSAllowedOrigins lists the browser origins allowed to call the API
+	// (CORS_ALLOWED_ORIGINS, comma-separated, e.g. the Metro web server in
+	// development). Empty: no CORS, which the mobile app does not need.
+	CORSAllowedOrigins []string
+	// IdentifyURL is the base URL of the IA species identification service
+	// (IA_IDENTIFY_URL). Empty disables the identification.
+	IdentifyURL string
 	// TrustedProxies is the comma-separated TRUSTED_PROXIES list of proxy
 	// IPs or CIDRs allowed to set X-Forwarded-For. Empty trusts none.
 	TrustedProxies []string
@@ -57,10 +65,13 @@ func Load() Config {
 	}
 
 	return Config{
-		Port:           port,
-		DB:             loadDBConfig(),
-		Auth:           loadAuthConfig(),
-		TrustedProxies: splitList(os.Getenv("TRUSTED_PROXIES")),
+		Port:               port,
+		DB:                 loadDBConfig(),
+		Auth:               loadAuthConfig(),
+		Storage:            loadStorageConfig(),
+		IdentifyURL:        os.Getenv("IA_IDENTIFY_URL"),
+		CORSAllowedOrigins: splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
+		TrustedProxies:     splitList(os.Getenv("TRUSTED_PROXIES")),
 	}
 }
 
@@ -115,6 +126,47 @@ func (c AuthConfig) Validate() error {
 	}
 	if c.RefreshTTL <= c.AccessTTL {
 		errs = append(errs, errors.New("JWT_REFRESH_TTL must be longer than JWT_ACCESS_TTL"))
+	}
+	return errors.Join(errs...)
+}
+
+// StorageConfig is the S3-compatible object storage holding the photos.
+type StorageConfig struct {
+	// Endpoint is the URL the API uses (S3_ENDPOINT).
+	Endpoint string
+	// PublicEndpoint is the URL the mobile app uses, which presigned URLs
+	// point to (S3_PUBLIC_ENDPOINT, default Endpoint).
+	PublicEndpoint  string
+	Region          string
+	Bucket          string
+	AccessKeyID     string
+	SecretAccessKey string
+}
+
+func loadStorageConfig() StorageConfig {
+	return StorageConfig{
+		Endpoint:        os.Getenv("S3_ENDPOINT"),
+		PublicEndpoint:  os.Getenv("S3_PUBLIC_ENDPOINT"),
+		Region:          os.Getenv("S3_REGION"),
+		Bucket:          os.Getenv("S3_BUCKET"),
+		AccessKeyID:     os.Getenv("S3_ACCESS_KEY_ID"),
+		SecretAccessKey: os.Getenv("S3_SECRET_ACCESS_KEY"),
+	}
+}
+
+// Validate reports a missing storage setting.
+func (c StorageConfig) Validate() error {
+	var errs []error
+	for _, setting := range []struct{ name, value string }{
+		{"S3_ENDPOINT", c.Endpoint},
+		{"S3_REGION", c.Region},
+		{"S3_BUCKET", c.Bucket},
+		{"S3_ACCESS_KEY_ID", c.AccessKeyID},
+		{"S3_SECRET_ACCESS_KEY", c.SecretAccessKey},
+	} {
+		if setting.value == "" {
+			errs = append(errs, fmt.Errorf("%s is required", setting.name))
+		}
 	}
 	return errors.Join(errs...)
 }

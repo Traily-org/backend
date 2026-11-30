@@ -45,6 +45,12 @@ type ReportRoutes interface {
 	List(c *gin.Context)
 }
 
+// PhotoRoutes are the /photos endpoints.
+type PhotoRoutes interface {
+	RequestUpload(c *gin.Context)
+	Confirm(c *gin.Context)
+}
+
 // Deps are the handlers and middlewares the server is built from.
 type Deps struct {
 	Users UserRoutes
@@ -56,6 +62,9 @@ type Deps struct {
 	Reports ReportRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
 	ReportRateLimit gin.HandlerFunc
+	// Photos serves the photo upload. Nil leaves the /photos routes out,
+	// for tests that do not need them.
+	Photos PhotoRoutes
 	// Authenticate rejects requests without a valid access token.
 	Authenticate gin.HandlerFunc
 	// RejectBanned runs after Authenticate on every authenticated route but
@@ -71,6 +80,9 @@ type Deps struct {
 	// SessionRateLimit throttles /auth/refresh and /auth/logout, called by
 	// every signed-in client. Nil means no limit.
 	SessionRateLimit gin.HandlerFunc
+	// CORS answers browser origins (web build in development). Nil means
+	// no CORS headers.
+	CORS gin.HandlerFunc
 	// TrustedProxies lists the proxies whose X-Forwarded-For header is
 	// trusted to find the client IP. Empty means none: the client IP is the
 	// direct peer, so clients cannot spoof it to bypass the rate limit.
@@ -98,7 +110,7 @@ func NewServer(deps Deps) (*Server, error) {
 		return nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 	router.HandleMethodNotAllowed = true
-	router.Use(gin.Logger(), recovery())
+	router.Use(gin.Logger(), recovery(), orNext(deps.CORS))
 	router.NoRoute(func(c *gin.Context) {
 		response.Error(c, apperror.NotFound("route not found"))
 	})
@@ -163,6 +175,12 @@ func (s *Server) registerRoutes() {
 		if d.Reports != nil {
 			moderation.GET("/reports", d.Reports.List)
 		}
+	}
+
+	if d.Photos != nil {
+		photos := v1.Group("/photos", d.Authenticate, orNext(d.RejectBanned))
+		photos.POST("/upload-url", d.Photos.RequestUpload)
+		photos.PATCH("/:id/confirm", d.Photos.Confirm)
 	}
 }
 

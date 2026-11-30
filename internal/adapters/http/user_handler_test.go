@@ -97,6 +97,13 @@ func serve(t *testing.T, svc *fakeUserService, r request) (*httptest.ResponseRec
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
 	}
+	return serveWith(t, srv, r)
+}
+
+// serveWith sends r through srv and decodes the response envelope.
+func serveWith(t *testing.T, srv *Server, r request) (*httptest.ResponseRecorder, envelope) {
+	t.Helper()
+
 	req := httptest.NewRequest(r.method, r.path, strings.NewReader(r.body))
 	if r.body != "" {
 		req.Header.Set("Content-Type", "application/json")
