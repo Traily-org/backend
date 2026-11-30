@@ -53,28 +53,35 @@ func (s *Service) RequestUpload(ctx context.Context, req UploadRequest) (Photo, 
 // storage. Confirming an already confirmed photo returns it unchanged. A
 // photo of another user is reported as ErrNotFound.
 func (s *Service) Confirm(ctx context.Context, userID, id string) (Photo, error) {
+	p, _, err := s.confirm(ctx, userID, id)
+	return p, err
+}
+
+// confirm is Confirm, also reporting whether this call is the one that
+// confirmed the photo.
+func (s *Service) confirm(ctx context.Context, userID, id string) (Photo, bool, error) {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		return Photo{}, err
+		return Photo{}, false, err
 	}
 	if p.UserID != userID {
-		return Photo{}, ErrNotFound
+		return Photo{}, false, ErrNotFound
 	}
 	if p.Confirmed() {
-		return p, nil
+		return p, false, nil
 	}
 
 	obj, err := s.storage.Stat(ctx, p.StorageKey)
 	if errors.Is(err, ErrObjectNotFound) {
-		return Photo{}, ErrNotUploaded
+		return Photo{}, false, ErrNotUploaded
 	}
 	if err != nil {
-		return Photo{}, err
+		return Photo{}, false, err
 	}
 	// The presigned URL already binds the size and media type; this guards
 	// against an object written by other means.
 	if obj.SizeBytes <= 0 || obj.SizeBytes > MaxSizeBytes || !ContentType(obj.ContentType).Valid() {
-		return Photo{}, ErrUploadMismatch
+		return Photo{}, false, ErrUploadMismatch
 	}
 
 	return s.repo.Confirm(ctx, id)

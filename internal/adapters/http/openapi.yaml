@@ -486,8 +486,10 @@ paths:
       description: |
         Marks the photo as uploaded once its file is in the storage, then
         sends it to the species identification service (IA repository).
-        Idempotent: confirming again returns the photo unchanged and
-        identifies it again. A photo of another user is answered 404.
+        Idempotent: confirming again returns the photo unchanged, with a null
+        identification. Only the request that confirms the photo calls the
+        identification, even among concurrent requests. A photo of another
+        user is answered 404.
       parameters:
         - name: id
           in: path
@@ -1074,9 +1076,9 @@ components:
           properties:
             identification:
               description: |
-                Answer of the species identification. Null when the
-                identification service is not configured or failed: the photo
-                stays confirmed either way.
+                Answer of the species identification. Null when the photo was
+                already confirmed, or when the identification service is not
+                configured or failed: the photo stays confirmed either way.
               oneOf:
                 - $ref: "#/components/schemas/Identification"
                 - type: "null"

@@ -83,12 +83,11 @@ func main() {
 		log.Warn("IA_IDENTIFY_URL is not set: photos will not be identified")
 	}
 
+	// The bucket side of CORS is set by docker/garage/init.sh: the API key
+	// has no right to change it.
 	var cors gin.HandlerFunc
 	if len(cfg.CORSAllowedOrigins) > 0 {
 		cors = middleware.CORS(cfg.CORSAllowedOrigins)
-		if err := store.AllowBrowserUploads(ctx, cfg.CORSAllowedOrigins); err != nil {
-			log.Warn("browser uploads not allowed on the bucket", "err", err)
-		}
 	}
 	trailService := trail.NewService(postgres.NewTrailRepository(pool))
 

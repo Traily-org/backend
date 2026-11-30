@@ -52,3 +52,30 @@ admin POST AllowBucketKey \
   "{\"bucketId\": \"$bucket_id\", \"accessKeyId\": \"$S3_ACCESS_KEY\", \"permissions\": {\"read\": true, \"write\": true, \"owner\": false}}" >/dev/null
 
 echo "garage: bucket $S3_BUCKET is private, key $S3_ACCESS_KEY can read and write it"
+
+# Browser uploads, for the web build of the app in development: the bucket
+# accepts PUT requests from CORS_ALLOWED_ORIGINS (comma-separated). Changing
+# the bucket CORS needs the owner permission, which the application key must
+# not have: a temporary owner key sets the rules and is deleted right after.
+if [ -n "${CORS_ALLOWED_ORIGINS:-}" ]; then
+  S3_URL="${S3_URL:-http://garage:3900}"
+  cors_key=$(admin POST CreateKey '{"name": "traily-init-cors"}')
+  cors_key_id=$(echo "$cors_key" | jq -r '.accessKeyId')
+  trap 'admin POST "DeleteKey?id=$cors_key_id" >/dev/null' EXIT
+  admin POST AllowBucketKey \
+    "{\"bucketId\": \"$bucket_id\", \"accessKeyId\": \"$cors_key_id\", \"permissions\": {\"read\": false, \"write\": false, \"owner\": true}}" >/dev/null
+
+  origins=""
+  for origin in $(echo "$CORS_ALLOWED_ORIGINS" | tr ',' ' '); do
+    origins="$origins<AllowedOrigin>$origin</AllowedOrigin>"
+  done
+  rules="<CORSConfiguration><CORSRule>$origins<AllowedMethod>PUT</AllowedMethod><AllowedHeader>*</AllowedHeader><MaxAgeSeconds>600</MaxAgeSeconds></CORSRule></CORSConfiguration>"
+  # S3 requires the MD5 of the rules, base64-encoded.
+  md5=$(printf '%s' "$rules" | md5sum | cut -d' ' -f1 | xxd -r -p | base64)
+  curl -fsS -o /dev/null -X PUT \
+    --aws-sigv4 "aws:amz:${S3_REGION:-garage}:s3" \
+    -u "$cors_key_id:$(echo "$cors_key" | jq -r '.secretAccessKey')" \
+    -H "Content-MD5: $md5" -H "Content-Type: application/xml" \
+    --data-binary "$rules" "$S3_URL/$S3_BUCKET?cors"
+  echo "garage: bucket $S3_BUCKET accepts browser uploads from $CORS_ALLOWED_ORIGINS"
+fi

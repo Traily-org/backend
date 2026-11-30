@@ -16,8 +16,7 @@ import (
 // photoService is the subset of the photo service used by PhotoHandler.
 type photoService interface {
 	RequestUpload(ctx context.Context, req photo.UploadRequest) (photo.Photo, photo.Upload, error)
-	Confirm(ctx context.Context, userID, id string) (photo.Photo, error)
-	Identify(ctx context.Context, p photo.Photo) (*photo.Identification, error)
+	ConfirmAndIdentify(ctx context.Context, userID, id string) (photo.Confirmation, error)
 }
 
 // PhotoHandler serves the /photos endpoints.
@@ -65,8 +64,8 @@ func (h *PhotoHandler) RequestUpload(c *gin.Context) {
 // Confirm handles POST /photos/:id/confirm, sent by the client once the file
 // is uploaded. Only the owner of the photo can confirm it. The answer also
 // holds the species identification, null when the AI is off or failed: the
-// photo stays confirmed either way. Confirming again identifies it again, so
-// a retried confirmation still gets the answer.
+// photo stays confirmed either way. Only the first confirmation calls the
+// AI: confirming again answers the photo with a null identification.
 func (h *PhotoHandler) Confirm(c *gin.Context) {
 	userID, ok := middleware.UserID(c)
 	if !ok {
@@ -74,18 +73,16 @@ func (h *PhotoHandler) Confirm(c *gin.Context) {
 		return
 	}
 
-	p, err := h.service.Confirm(c.Request.Context(), userID, c.Param("id"))
+	confirmation, err := h.service.ConfirmAndIdentify(c.Request.Context(), userID, c.Param("id"))
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-
-	identification, err := h.service.Identify(c.Request.Context(), p)
-	if err != nil {
-		log.Warn("species identification unavailable", "photo_id", p.ID, "err", err)
+	if confirmation.IdentifyErr != nil {
+		log.Warn("species identification unavailable", "photo_id", confirmation.Photo.ID, "err", confirmation.IdentifyErr)
 	}
 
-	response.JSON(c, nethttp.StatusOK, newConfirmResponse(p, identification))
+	response.JSON(c, nethttp.StatusOK, newConfirmResponse(confirmation.Photo, confirmation.Identification))
 }
 
 // requestUploadRequest is the payload of POST /photos. The content type and

@@ -81,8 +81,10 @@ services:
     environment:
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
       S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     volumes:
       - ./docker/garage:/scripts:ro
     entrypoint: ["sh", "-c", "apk add -q --no-cache curl jq && sh /scripts/init.sh"]

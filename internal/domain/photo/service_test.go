@@ -83,13 +83,16 @@ func (f *fakeRepository) ExistingKeys(_ context.Context, keys []string) (map[str
 	return existing, nil
 }
 
-func (f *fakeRepository) Confirm(_ context.Context, id string) (Photo, error) {
+func (f *fakeRepository) Confirm(_ context.Context, id string) (Photo, bool, error) {
 	f.confirmCalls++
 	p := f.photos[id]
+	if p.Confirmed() {
+		return p, false, nil
+	}
 	now := time.Date(2026, 11, 30, 10, 5, 0, 0, time.UTC)
 	p.ConfirmedAt = &now
 	f.photos[id] = p
-	return p, nil
+	return p, true, nil
 }
 
 // fakeStorage records the presigned uploads and serves the stored objects.

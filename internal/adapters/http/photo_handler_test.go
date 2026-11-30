@@ -22,15 +22,13 @@ func (f *fakePhotoService) RequestUpload(ctx context.Context, req photo.UploadRe
 	return f.requestFn(ctx, req)
 }
 
-func (f *fakePhotoService) Confirm(ctx context.Context, userID, id string) (photo.Photo, error) {
-	return f.confirmFn(ctx, userID, id)
-}
-
-func (f *fakePhotoService) Identify(ctx context.Context, p photo.Photo) (*photo.Identification, error) {
-	if f.identifyFn == nil {
-		return nil, nil
+func (f *fakePhotoService) ConfirmAndIdentify(ctx context.Context, userID, id string) (photo.Confirmation, error) {
+	p, err := f.confirmFn(ctx, userID, id)
+	if err != nil || f.identifyFn == nil {
+		return photo.Confirmation{Photo: p}, err
 	}
-	return f.identifyFn(ctx, p)
+	identification, err := f.identifyFn(ctx, p)
+	return photo.Confirmation{Photo: p, Identification: identification, IdentifyErr: err}, nil
 }
 
 func servePhotos(t *testing.T, svc *fakePhotoService, method, path, body, userID string) (*httptest.ResponseRecorder, envelope) {
