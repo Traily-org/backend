@@ -84,6 +84,24 @@ func setStorageEnv(t *testing.T) {
 	t.Setenv("S3_BUCKET", "traily")
 	t.Setenv("S3_ACCESS_KEY", "GK0123456789abcdef01234567")
 	t.Setenv("S3_SECRET_KEY", "secret")
+	t.Setenv("PHOTO_RETENTION_INTERVAL", "")
+}
+
+func TestLoad_Storage_RetentionInterval(t *testing.T) {
+	setStorageEnv(t)
+	if got := Load().Storage.RetentionInterval; got != defaultRetentionInterval {
+		t.Errorf("default RetentionInterval = %v, want %v", got, defaultRetentionInterval)
+	}
+
+	t.Setenv("PHOTO_RETENTION_INTERVAL", "15m")
+	if got := Load().Storage.RetentionInterval; got != 15*time.Minute {
+		t.Errorf("RetentionInterval = %v, want 15m", got)
+	}
+
+	t.Setenv("PHOTO_RETENTION_INTERVAL", "soon")
+	if err := Load().Storage.Validate(); err == nil || !strings.Contains(err.Error(), "PHOTO_RETENTION_INTERVAL") {
+		t.Errorf("Validate() error = %v, want PHOTO_RETENTION_INTERVAL rejected", err)
+	}
 }
 
 func TestLoad_Storage_BuildsEndpointAndDefaultsPublicURL(t *testing.T) {

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +25,17 @@ const (
 		SET confirmed_at = COALESCE(confirmed_at, now())
 		WHERE id = $1
 		RETURNING ` + photoColumns
+
+	listPendingPhotosQuery = `
+		SELECT ` + photoColumns + `
+		FROM photos
+		WHERE confirmed_at IS NULL AND created_at < $1
+		ORDER BY created_at, id
+		LIMIT $2`
+
+	deletePhotoQuery = `DELETE FROM photos WHERE id = $1`
+
+	existingStorageKeysQuery = `SELECT storage_key FROM photos WHERE storage_key = ANY($1)`
 )
 
 // PhotoRepository is the PostgreSQL implementation of photo.Repository.
@@ -62,6 +74,59 @@ func (r *PhotoRepository) Confirm(ctx context.Context, id string) (photo.Photo, 
 		return photo.Photo{}, mapError(err, photo.ErrNotFound)
 	}
 	return p, nil
+}
+
+// ListPendingBefore returns at most limit photos never confirmed and created
+// before the given time, oldest first.
+func (r *PhotoRepository) ListPendingBefore(ctx context.Context, before time.Time, limit int) ([]photo.Photo, error) {
+	rows, err := r.pool.Query(ctx, listPendingPhotosQuery, before, limit)
+	if err != nil {
+		return nil, mapError(err, photo.ErrNotFound)
+	}
+	defer rows.Close()
+
+	photos := []photo.Photo{}
+	for rows.Next() {
+		p, err := scanPhoto(rows)
+		if err != nil {
+			return nil, mapError(err, photo.ErrNotFound)
+		}
+		photos = append(photos, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapError(err, photo.ErrNotFound)
+	}
+	return photos, nil
+}
+
+// Delete removes the photo id. Deleting a missing photo is not an error.
+func (r *PhotoRepository) Delete(ctx context.Context, id string) error {
+	if _, err := r.pool.Exec(ctx, deletePhotoQuery, id); err != nil {
+		return mapError(err, photo.ErrNotFound)
+	}
+	return nil
+}
+
+// ExistingKeys returns which of keys are the storage key of a photo.
+func (r *PhotoRepository) ExistingKeys(ctx context.Context, keys []string) (map[string]bool, error) {
+	rows, err := r.pool.Query(ctx, existingStorageKeysQuery, keys)
+	if err != nil {
+		return nil, mapError(err, photo.ErrNotFound)
+	}
+	defer rows.Close()
+
+	existing := make(map[string]bool, len(keys))
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, mapError(err, photo.ErrNotFound)
+		}
+		existing[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapError(err, photo.ErrNotFound)
+	}
+	return existing, nil
 }
 
 func scanPhoto(row pgx.Row) (photo.Photo, error) {
