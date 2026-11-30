@@ -8,9 +8,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/traily-org/server/internal/adapters/http/middleware"
 	"github.com/traily-org/server/internal/adapters/http/response"
 	"github.com/traily-org/server/internal/pkg/apperror"
 )
+
+// maxTrailBodyBytes caps the body of POST /trails. A path of 50,000 points
+// with altitudes takes about 2.5 MB of JSON.
+const maxTrailBodyBytes = 5 << 20
 
 // codeMethodNotAllowed is the error code returned for 405 responses.
 const codeMethodNotAllowed apperror.Code = "METHOD_NOT_ALLOWED"
@@ -49,6 +54,11 @@ type ReportRoutes interface {
 type PhotoRoutes interface {
 	RequestUpload(c *gin.Context)
 	Confirm(c *gin.Context)
+// TrailRoutes are the /trails endpoints.
+type TrailRoutes interface {
+	Get(c *gin.Context)
+	ListByUser(c *gin.Context)
+	Create(c *gin.Context)
 }
 
 // Deps are the handlers and middlewares the server is built from.
@@ -62,6 +72,8 @@ type Deps struct {
 	Reports ReportRoutes
 	// Photos serves /photos. Nil leaves those routes out.
 	Photos PhotoRoutes
+	// Trails serves /trails. Nil leaves those routes out.
+	Trails TrailRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
 	ReportRateLimit gin.HandlerFunc
 	// Authenticate rejects requests without a valid access token.
@@ -102,6 +114,8 @@ func NewServer(deps Deps) (*Server, error) {
 	}
 	if deps.Photos != nil && deps.Authenticate == nil {
 		return nil, errors.New("photo routes need Authenticate")
+	if deps.Trails != nil && deps.Authenticate == nil {
+		return nil, errors.New("trail routes need Authenticate")
 	}
 
 	router := gin.New()
@@ -141,6 +155,8 @@ func (s *Server) registerRoutes() {
 
 	d := s.deps
 
+	v1.GET("/openapi.yaml", serveOpenAPISpec)
+
 	authGroup := v1.Group("/auth")
 	authGroup.POST("/register", orNext(d.AuthRateLimit), d.Auth.Register)
 	authGroup.POST("/login", orNext(d.AuthRateLimit), d.Auth.Login)
@@ -161,6 +177,11 @@ func (s *Server) registerRoutes() {
 		photos := v1.Group("/photos", d.Authenticate, orNext(d.RejectBanned))
 		photos.POST("", d.Photos.RequestUpload)
 		photos.POST("/:id/confirm", d.Photos.Confirm)
+	if d.Trails != nil {
+		trails := v1.Group("/trails", d.Authenticate, orNext(d.RejectBanned))
+		trails.GET("", d.Trails.ListByUser)
+		trails.POST("", middleware.MaxBodyBytes(maxTrailBodyBytes), d.Trails.Create)
+		trails.GET("/:id", d.Trails.Get)
 	}
 
 	if d.Reports != nil {

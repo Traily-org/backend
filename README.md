@@ -109,6 +109,12 @@ fichier directement au stockage avec cette URL et les en-têtes fournis, puis ap
 Les URLs présignées pointent vers `S3_PUBLIC_URL`, l'adresse du stockage vue par le
 client. Sur un téléphone physique, remplacer `localhost` par l'IP de la machine sur le
 réseau local.
+### Documentation de l'API
+
+Les endpoints sont décrits en OpenAPI 3.1 dans
+`internal/adapters/http/openapi.yaml`, servi par l'API sur
+`GET /api/v1/openapi.yaml`. Un test vérifie que la spec documente exactement les
+routes enregistrées : toute nouvelle route doit y être ajoutée.
 
 ### Migrations
 

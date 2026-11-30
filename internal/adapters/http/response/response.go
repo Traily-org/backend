@@ -86,8 +86,15 @@ func WriteError(c *gin.Context, status int, code apperror.Code, message string) 
 
 // BindError writes a 400 VALIDATION_ERROR for an error returned by gin's
 // binding (ShouldBindJSON, ShouldBindQuery, ...). The message is a readable
-// "field: rule" description rather than the raw validator output.
+// "field: rule" description rather than the raw validator output. A body cut
+// by a size limit (http.MaxBytesReader) gets 413 PAYLOAD_TOO_LARGE instead.
 func BindError(c *gin.Context, err error) {
+	var tooLarge *nethttp.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		WriteError(c, nethttp.StatusRequestEntityTooLarge, apperror.CodePayloadTooLarge,
+			fmt.Sprintf("request body must be at most %d bytes", tooLarge.Limit))
+		return
+	}
 	WriteError(c, nethttp.StatusBadRequest, apperror.CodeValidation, bindErrorMessage(err))
 }
 

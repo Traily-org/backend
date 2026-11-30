@@ -13,6 +13,7 @@ import (
 	"github.com/traily-org/server/internal/domain/ban"
 	"github.com/traily-org/server/internal/domain/photo"
 	"github.com/traily-org/server/internal/domain/report"
+	"github.com/traily-org/server/internal/domain/trail"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
@@ -72,6 +73,7 @@ func main() {
 		AccessKey:      cfg.Storage.AccessKey,
 		SecretKey:      cfg.Storage.SecretKey,
 	}))
+	trailService := trail.NewService(postgres.NewTrailRepository(pool))
 
 	server, err := http.NewServer(http.Deps{
 		Users:            http.NewUserHandler(userService),
@@ -79,6 +81,7 @@ func main() {
 		Moderation:       http.NewModerationHandler(banService),
 		Reports:          http.NewReportHandler(reportService),
 		Photos:           http.NewPhotoHandler(photoService),
+		Trails:           http.NewTrailHandler(trailService),
 		ReportRateLimit:  middleware.RateLimit(reportRateLimitRequests, rateLimitWindow),
 		Authenticate:     middleware.Authenticate(authService),
 		RejectBanned:     middleware.RejectBanned(banService),
