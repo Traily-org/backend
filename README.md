@@ -98,6 +98,18 @@ vérifier, stack lancée :
 task docker:storage:check
 ```
 
+Les photos ne passent pas par l'API. Le client appelle `POST /api/v1/photos` avec le
+type (`image/jpeg`, `image/png`, `image/webp` ou `image/heic`) et la taille exacte du
+fichier (10 Mo au plus). L'API enregistre une photo en attente et renvoie une URL
+présignée, valable 15 minutes, liée à ce type et à cette taille. Le client envoie le
+fichier directement au stockage avec cette URL et les en-têtes fournis, puis appelle
+`POST /api/v1/photos/{id}/confirm`. Les fichiers sont rangés sous
+`photos/<id utilisateur>/<id photo>.<extension>`.
+
+Les URLs présignées pointent vers `S3_PUBLIC_URL`, l'adresse du stockage vue par le
+client. Sur un téléphone physique, remplacer `localhost` par l'IP de la machine sur le
+réseau local.
+
 ### Migrations
 
 Le schéma est décrit par les fichiers SQL numérotés de `migrations/`. L'API les applique

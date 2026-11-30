@@ -11,8 +11,10 @@ import (
 	"github.com/traily-org/server/internal/auth"
 	"github.com/traily-org/server/internal/config"
 	"github.com/traily-org/server/internal/domain/ban"
+	"github.com/traily-org/server/internal/domain/photo"
 	"github.com/traily-org/server/internal/domain/report"
 	"github.com/traily-org/server/internal/domain/user"
+	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
 	"github.com/traily-org/server/migrations"
 )
@@ -31,6 +33,9 @@ func main() {
 	cfg := config.Load()
 	if err := cfg.Auth.Validate(); err != nil {
 		log.Fatalf("invalid auth configuration: %v", err)
+	}
+	if err := cfg.Storage.Validate(); err != nil {
+		log.Fatalf("invalid storage configuration: %v", err)
 	}
 
 	ctx := context.Background()
@@ -59,12 +64,21 @@ func main() {
 	authService.SetBanChecker(banService)
 
 	reportService := report.NewService(postgres.NewReportRepository(pool))
+	photoService := photo.NewService(postgres.NewPhotoRepository(pool), objectstore.New(objectstore.Config{
+		Endpoint:       cfg.Storage.Endpoint,
+		PublicEndpoint: cfg.Storage.PublicURL,
+		Region:         cfg.Storage.Region,
+		Bucket:         cfg.Storage.Bucket,
+		AccessKey:      cfg.Storage.AccessKey,
+		SecretKey:      cfg.Storage.SecretKey,
+	}))
 
 	server, err := http.NewServer(http.Deps{
 		Users:            http.NewUserHandler(userService),
 		Auth:             http.NewAuthHandler(authService),
 		Moderation:       http.NewModerationHandler(banService),
 		Reports:          http.NewReportHandler(reportService),
+		Photos:           http.NewPhotoHandler(photoService),
 		ReportRateLimit:  middleware.RateLimit(reportRateLimitRequests, rateLimitWindow),
 		Authenticate:     middleware.Authenticate(authService),
 		RejectBanned:     middleware.RejectBanned(banService),
