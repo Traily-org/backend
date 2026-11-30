@@ -45,6 +45,11 @@ tasks:
     cmds:
       - docker compose exec api go run ./cmd/seed
 
+  docker:storage:check:
+    desc: check that only the API key can access the storage bucket
+    cmds:
+      - docker compose run --rm garage-check
+
   docker:dev:
     desc: run traily's api in dev mode, removing containers on stop
     cmds:

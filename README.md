@@ -62,14 +62,41 @@ openssl rand -hex 32
 Ces valeurs restent dans `.env`, qui n'est pas versionné. Les changer invalide les tokens
 déjà émis.
 
+Renseigner aussi les variables du stockage objet, laissées vides dans l'exemple. Garage
+impose le format des identifiants : `S3_ACCESS_KEY` est `GK` suivi de 24 caractères
+hexadécimaux, les trois autres sont 64 caractères hexadécimaux.
+
+```sh
+echo "S3_ACCESS_KEY=GK$(openssl rand -hex 12)"
+echo "S3_SECRET_KEY=$(openssl rand -hex 32)"
+echo "GARAGE_RPC_SECRET=$(openssl rand -hex 32)"
+echo "GARAGE_ADMIN_TOKEN=$(openssl rand -hex 32)"
+```
+
 ### Lancer en dev
 
 ```sh
 task docker:dev
 ```
 
-Ça build et lance l'API (avec hot-reload via `air`), une base PostgreSQL et un Adminer. L'API
-est disponible sur `http://localhost:8080` et Adminer sur `http://localhost:8081`.
+Ça build et lance l'API (avec hot-reload via `air`), une base PostgreSQL, un Adminer et le
+stockage objet. L'API est disponible sur `http://localhost:8080`, Adminer sur
+`http://localhost:8081` et l'API S3 sur `http://localhost:3900`.
+
+### Stockage objet
+
+Les photos sont stockées dans un stockage compatible S3. En dev, c'est
+[Garage](https://garagehq.deuxfleurs.fr/), qui remplace MinIO, dont les images Docker ne
+sont plus publiées.
+
+Au démarrage, `garage-init` crée le bucket `S3_BUCKET` et la clé `S3_ACCESS_KEY`, la seule
+autorisée à lire et écrire dans ce bucket. Le bucket est privé : aucune requête anonyme n'y
+accède, et la clé ne peut ni créer, ni supprimer, ni rendre public un bucket. Pour le
+vérifier, stack lancée :
+
+```sh
+task docker:storage:check
+```
 
 ### Documentation de l'API
 
