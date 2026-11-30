@@ -24,7 +24,13 @@ func countSQLFiles(t *testing.T) int {
 	if err != nil {
 		t.Fatalf("glob migrations: %v", err)
 	}
-	return len(files)
+	n := 0
+	for _, f := range files {
+		if !migrations.IsDown(f) {
+			n++
+		}
+	}
+	return n
 }
 
 func countAppliedMigrations(t *testing.T, pool *pgxpool.Pool) int {
@@ -324,7 +330,7 @@ func applyBefore(t *testing.T, pool *pgxpool.Pool, limit string) {
 		t.Fatalf("create schema_migrations: %v", err)
 	}
 	for _, name := range names {
-		if name >= limit {
+		if name >= limit || migrations.IsDown(name) {
 			continue
 		}
 		content, err := os.ReadFile(name)
@@ -431,5 +437,83 @@ func TestRun_UserInMultipleTeams_FailsWithExplicitMessage(t *testing.T) {
 	err := migrations.Run(ctx, pool)
 	if err == nil || !strings.Contains(err.Error(), "users belonging to multiple teams must be resolved first: "+userID) {
 		t.Fatalf("Run() error = %v, want duplicate user_id to be reported", err)
+	}
+}
+
+func columnExists(t *testing.T, pool *pgxpool.Pool, table, column string) bool {
+	t.Helper()
+
+	var exists bool
+	if err := pool.QueryRow(context.Background(),
+		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2)`,
+		table, column,
+	).Scan(&exists); err != nil {
+		t.Fatalf("check column %s.%s: %v", table, column, err)
+	}
+	return exists
+}
+
+func TestDown_RevertsTheLastMigrationThenRunReappliesIt(t *testing.T) {
+	pool := testutil.NewEmptyDatabase(t)
+	ctx := context.Background()
+	if err := migrations.Run(ctx, pool); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	applied := countAppliedMigrations(t, pool)
+
+	name, err := migrations.Down(ctx, pool)
+	if err != nil {
+		t.Fatalf("Down() error = %v", err)
+	}
+	if name != "032_species_taxonomy.sql" {
+		t.Fatalf("Down() reverted %q, want the last migration", name)
+	}
+	if got := countAppliedMigrations(t, pool); got != applied-1 {
+		t.Fatalf("applied migrations = %d, want %d", got, applied-1)
+	}
+	if columnExists(t, pool, "species", "genus") || columnExists(t, pool, "species", "gbif_taxon_key") {
+		t.Fatal("the columns of 032 are still there after Down")
+	}
+	if !columnExists(t, pool, "species", "family") {
+		t.Fatal("Down removed a column created by an earlier migration")
+	}
+
+	if err := migrations.Run(ctx, pool); err != nil {
+		t.Fatalf("Run() after Down error = %v", err)
+	}
+	if got := countAppliedMigrations(t, pool); got != applied {
+		t.Fatalf("applied migrations = %d, want %d", got, applied)
+	}
+	if !columnExists(t, pool, "species", "genus") {
+		t.Fatal("Run did not reapply the reverted migration")
+	}
+}
+
+func TestDown_StopsAtAMigrationWithoutDownScript(t *testing.T) {
+	pool := testutil.NewEmptyDatabase(t)
+	ctx := context.Background()
+	if err := migrations.Run(ctx, pool); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if _, err := migrations.Down(ctx, pool); err != nil {
+		t.Fatalf("Down() error = %v", err)
+	}
+	applied := countAppliedMigrations(t, pool)
+
+	name, err := migrations.Down(ctx, pool)
+
+	if !errors.Is(err, migrations.ErrIrreversible) || name != "031_team_members_unique_user.sql" {
+		t.Fatalf("Down() = %q, %v, want 031 reported irreversible", name, err)
+	}
+	if got := countAppliedMigrations(t, pool); got != applied {
+		t.Fatalf("applied migrations = %d, want %d: nothing must change", got, applied)
+	}
+}
+
+func TestDown_EmptyDatabase_HasNothingToRevert(t *testing.T) {
+	pool := testutil.NewEmptyDatabase(t)
+
+	if _, err := migrations.Down(context.Background(), pool); !errors.Is(err, migrations.ErrNothingToRevert) {
+		t.Fatalf("Down() error = %v, want %v", err, migrations.ErrNothingToRevert)
 	}
 }

@@ -135,6 +135,19 @@ task migrate          # en local, sans Docker
 Pour modifier le schéma, ajouter un nouveau fichier avec le numéro suivant
 (`NNN_description.sql`) au lieu de modifier un fichier déjà appliqué : il ne serait pas rejoué.
 
+À partir de la migration 032, chaque migration a un script d'annulation
+`NNN_description.down.sql`, qui défait exactement ce que fait la migration. Un test fait
+échouer la CI s'il manque. Pour annuler la dernière migration appliquée :
+
+```sh
+task docker:migrate:down   # dans le conteneur de dev
+task migrate:down          # en local, sans Docker
+```
+
+L'annulation tourne dans une transaction et retire la migration de `schema_migrations` :
+le démarrage suivant de l'API la réapplique. Les migrations 001 à 031 ne sont pas
+réversibles : `migrate down` s'arrête sur elles avec une erreur, sans rien modifier.
+
 Si la base de dev a été créée avec d'anciennes migrations et que le démarrage échoue
 (par exemple `type "..." already exists`), repartir d'une base vide. Cela efface toutes
 ses données :

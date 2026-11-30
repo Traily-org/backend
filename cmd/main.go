@@ -13,6 +13,7 @@ import (
 	"github.com/traily-org/server/internal/domain/ban"
 	"github.com/traily-org/server/internal/domain/photo"
 	"github.com/traily-org/server/internal/domain/report"
+	"github.com/traily-org/server/internal/domain/species"
 	"github.com/traily-org/server/internal/domain/trail"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
@@ -91,6 +92,7 @@ func main() {
 		Reports:          http.NewReportHandler(reportService),
 		Photos:           http.NewPhotoHandler(photoService),
 		Trails:           http.NewTrailHandler(trailService),
+		Species:          http.NewSpeciesHandler(species.NewService(postgres.NewSpeciesRepository(pool))),
 		ReportRateLimit:  middleware.RateLimit(reportRateLimitRequests, rateLimitWindow),
 		Authenticate:     middleware.Authenticate(authService),
 		RejectBanned:     middleware.RejectBanned(banService),
