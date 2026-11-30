@@ -3,6 +3,7 @@ package photo
 import (
 	"context"
 	"errors"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -82,13 +83,16 @@ func (f *fakeRepository) ExistingKeys(_ context.Context, keys []string) (map[str
 	return existing, nil
 }
 
-func (f *fakeRepository) Confirm(_ context.Context, id string) (Photo, error) {
+func (f *fakeRepository) Confirm(_ context.Context, id string) (Photo, bool, error) {
 	f.confirmCalls++
 	p := f.photos[id]
+	if p.Confirmed() {
+		return p, false, nil
+	}
 	now := time.Date(2026, 11, 30, 10, 5, 0, 0, time.UTC)
 	p.ConfirmedAt = &now
 	f.photos[id] = p
-	return p, nil
+	return p, true, nil
 }
 
 // fakeStorage records the presigned uploads and serves the stored objects.
@@ -156,6 +160,13 @@ func (f *fakeStorage) Stat(_ context.Context, key string) (Object, error) {
 		return Object{}, ErrObjectNotFound
 	}
 	return obj, nil
+}
+
+func (f *fakeStorage) Open(_ context.Context, key string) (io.ReadCloser, error) {
+	if _, ok := f.objects[key]; !ok {
+		return nil, ErrObjectNotFound
+	}
+	return io.NopCloser(strings.NewReader("bytes of " + key)), nil
 }
 
 var keyPattern = regexp.MustCompile(`^photos/user-1/[0-9a-f-]{36}\.jpg$`)

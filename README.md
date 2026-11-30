@@ -111,6 +111,18 @@ Les URLs présignées pointent vers `S3_PUBLIC_URL`, l'adresse du stockage vue p
 client. Sur un téléphone physique, remplacer `localhost` par l'IP de la machine sur le
 réseau local.
 
+À la confirmation, l'API envoie la photo au service d'identification d'espèces (dépôt
+IA, `IA_IDENTIFY_URL`) et renvoie sa réponse dans le champ `identification`. Le champ
+vaut `null` si l'IA n'est pas configurée ou ne répond pas : la photo reste confirmée.
+Seule la requête qui confirme la photo appelle l'IA ; une nouvelle confirmation renvoie
+la photo avec `identification: null`.
+
+Pour la version web de l'app, lister son origine dans `CORS_ALLOWED_ORIGINS`. L'API
+l'utilise pour ses propres réponses, et `garage-init` pour autoriser l'envoi depuis le
+navigateur vers le bucket. La clé de l'API n'a pas le droit de modifier le bucket :
+`init.sh` passe par une clé propriétaire temporaire, supprimée aussitôt. Après un
+changement, relancer `docker compose up garage-init`.
+
 ### Documentation de l'API
 
 Les endpoints sont décrits en OpenAPI 3.1 dans

@@ -60,6 +60,8 @@ denied app s3api create-bucket --bucket "traily-check-$$"
 denied app s3api put-bucket-website --bucket "$S3_BUCKET" \
   --website-configuration '{"IndexDocument": {"Suffix": "index.html"}}'
 denied app s3api delete-bucket --bucket "$S3_BUCKET"
+denied app s3api put-bucket-cors --bucket "$S3_BUCKET" \
+  --cors-configuration '{"CORSRules": [{"AllowedOrigins": ["*"], "AllowedMethods": ["GET"]}]}'
 
 allowed app s3api delete-object --bucket "$S3_BUCKET" --key "$OBJECT"
 rm -f "$body"

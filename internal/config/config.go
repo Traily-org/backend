@@ -29,6 +29,14 @@ type Config struct {
 	// TrustedProxies is the comma-separated TRUSTED_PROXIES list of proxy
 	// IPs or CIDRs allowed to set X-Forwarded-For. Empty trusts none.
 	TrustedProxies []string
+	// CORSAllowedOrigins lists the browser origins allowed to call the API
+	// and upload photos (CORS_ALLOWED_ORIGINS, comma-separated, e.g. the
+	// Metro web server in development). Empty: no CORS, which the mobile app
+	// does not need.
+	CORSAllowedOrigins []string
+	// IdentifyURL is the base URL of the IA species identification service
+	// (IA_IDENTIFY_URL). Empty disables the identification.
+	IdentifyURL string
 }
 
 // AuthConfig holds the JWT secrets and token lifetimes.
@@ -61,11 +69,13 @@ func Load() Config {
 	}
 
 	return Config{
-		Port:           port,
-		DB:             loadDBConfig(),
-		Auth:           loadAuthConfig(),
-		Storage:        loadStorageConfig(),
-		TrustedProxies: splitList(os.Getenv("TRUSTED_PROXIES")),
+		Port:               port,
+		DB:                 loadDBConfig(),
+		Auth:               loadAuthConfig(),
+		Storage:            loadStorageConfig(),
+		TrustedProxies:     splitList(os.Getenv("TRUSTED_PROXIES")),
+		CORSAllowedOrigins: splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
+		IdentifyURL:        os.Getenv("IA_IDENTIFY_URL"),
 	}
 }
 

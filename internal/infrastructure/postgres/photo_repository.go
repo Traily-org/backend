@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,8 +23,8 @@ const (
 
 	confirmPhotoQuery = `
 		UPDATE photos
-		SET confirmed_at = COALESCE(confirmed_at, now())
-		WHERE id = $1
+		SET confirmed_at = now()
+		WHERE id = $1 AND confirmed_at IS NULL
 		RETURNING ` + photoColumns
 
 	listPendingPhotosQuery = `
@@ -68,12 +69,17 @@ func (r *PhotoRepository) GetByID(ctx context.Context, id string) (photo.Photo, 
 
 // Confirm sets the confirmation date of the photo id if it is not set yet,
 // and returns the photo, or photo.ErrNotFound.
-func (r *PhotoRepository) Confirm(ctx context.Context, id string) (photo.Photo, error) {
+func (r *PhotoRepository) Confirm(ctx context.Context, id string) (photo.Photo, bool, error) {
 	p, err := scanPhoto(r.pool.QueryRow(ctx, confirmPhotoQuery, id))
-	if err != nil {
-		return photo.Photo{}, mapError(err, photo.ErrNotFound)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Already confirmed, by an earlier or a concurrent call, or missing.
+		p, err = r.GetByID(ctx, id)
+		return p, false, err
 	}
-	return p, nil
+	if err != nil {
+		return photo.Photo{}, false, mapError(err, photo.ErrNotFound)
+	}
+	return p, true, nil
 }
 
 // ListPendingBefore returns at most limit photos never confirmed and created

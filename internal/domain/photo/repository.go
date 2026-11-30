@@ -2,6 +2,7 @@ package photo
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -12,8 +13,9 @@ type Repository interface {
 	// GetByID returns the photo identified by id, or ErrNotFound.
 	GetByID(ctx context.Context, id string) (Photo, error)
 	// Confirm sets the confirmation date of the photo id, unless it is
-	// already set, and returns the photo.
-	Confirm(ctx context.Context, id string) (Photo, error)
+	// already set, and returns the photo. confirmed reports whether this
+	// call set the date: concurrent calls never both get true.
+	Confirm(ctx context.Context, id string) (p Photo, confirmed bool, err error)
 	// ListPendingBefore returns at most limit photos never confirmed and
 	// created before the given time, oldest first.
 	ListPendingBefore(ctx context.Context, before time.Time, limit int) ([]Photo, error)
@@ -31,6 +33,9 @@ type Storage interface {
 	// Stat describes the object stored under key, or returns
 	// ErrObjectNotFound.
 	Stat(ctx context.Context, key string) (Object, error)
+	// Open returns the content of the object stored under key. The caller
+	// closes it.
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	// Delete removes the object stored under key. Deleting a missing object
 	// is not an error.
 	Delete(ctx context.Context, key string) error

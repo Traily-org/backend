@@ -13,16 +13,22 @@ import (
 )
 
 type fakePhotoService struct {
-	requestFn func(ctx context.Context, req photo.UploadRequest) (photo.Photo, photo.Upload, error)
-	confirmFn func(ctx context.Context, userID, id string) (photo.Photo, error)
+	requestFn  func(ctx context.Context, req photo.UploadRequest) (photo.Photo, photo.Upload, error)
+	confirmFn  func(ctx context.Context, userID, id string) (photo.Photo, error)
+	identifyFn func(ctx context.Context, p photo.Photo) (*photo.Identification, error)
 }
 
 func (f *fakePhotoService) RequestUpload(ctx context.Context, req photo.UploadRequest) (photo.Photo, photo.Upload, error) {
 	return f.requestFn(ctx, req)
 }
 
-func (f *fakePhotoService) Confirm(ctx context.Context, userID, id string) (photo.Photo, error) {
-	return f.confirmFn(ctx, userID, id)
+func (f *fakePhotoService) ConfirmAndIdentify(ctx context.Context, userID, id string) (photo.Confirmation, error) {
+	p, err := f.confirmFn(ctx, userID, id)
+	if err != nil || f.identifyFn == nil {
+		return photo.Confirmation{Photo: p}, err
+	}
+	identification, err := f.identifyFn(ctx, p)
+	return photo.Confirmation{Photo: p, Identification: identification, IdentifyErr: err}, nil
 }
 
 func servePhotos(t *testing.T, svc *fakePhotoService, method, path, body, userID string) (*httptest.ResponseRecorder, envelope) {
@@ -158,6 +164,67 @@ func TestPhotoHandler_Confirm_Returns200WithConfirmedPhoto(t *testing.T) {
 	}
 	if got := decodeData(t, env)["confirmed_at"]; got != "2026-11-30T09:05:00Z" {
 		t.Fatalf("confirmed_at = %v, want a UTC date", got)
+	}
+}
+
+func TestPhotoHandler_Confirm_ReturnsIdentification(t *testing.T) {
+	species, name := "Bellis perennis", "Pâquerette"
+	svc := &fakePhotoService{
+		confirmFn: func(_ context.Context, userID, id string) (photo.Photo, error) {
+			return photo.Photo{ID: id, UserID: userID}, nil
+		},
+		identifyFn: func(_ context.Context, p photo.Photo) (*photo.Identification, error) {
+			if p.ID != "p-1" {
+				t.Errorf("Identify(%q), want the confirmed photo", p.ID)
+			}
+			return &photo.Identification{
+				Species: &species, CommonName: &name, Confidence: 0.91,
+				Alternatives: []photo.Alternative{{Species: species, CommonName: &name, Score: 0.91}},
+			}, nil
+		},
+	}
+
+	rec, env := servePhotos(t, svc, nethttp.MethodPost, "/api/v1/photos/p-1/confirm", "", "u-1")
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	var data struct {
+		ID             string `json:"id"`
+		Identification *struct {
+			Species      string `json:"species"`
+			CommonName   string `json:"common_name"`
+			Alternatives []struct {
+				Species string `json:"species"`
+			} `json:"alternatives"`
+		} `json:"identification"`
+	}
+	if err := json.Unmarshal(env.Data, &data); err != nil {
+		t.Fatalf("invalid data: %v", err)
+	}
+	if data.ID != "p-1" || data.Identification == nil || data.Identification.Species != species ||
+		data.Identification.CommonName != name || len(data.Identification.Alternatives) != 1 {
+		t.Fatalf("data = %s, want the photo with its identification", env.Data)
+	}
+}
+
+func TestPhotoHandler_Confirm_IdentificationFailure_StillConfirms(t *testing.T) {
+	svc := &fakePhotoService{
+		confirmFn: func(_ context.Context, userID, id string) (photo.Photo, error) {
+			return photo.Photo{ID: id, UserID: userID}, nil
+		},
+		identifyFn: func(context.Context, photo.Photo) (*photo.Identification, error) {
+			return nil, errDatabase
+		},
+	}
+
+	rec, env := servePhotos(t, svc, nethttp.MethodPost, "/api/v1/photos/p-1/confirm", "", "u-1")
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	if got, ok := decodeData(t, env)["identification"]; !ok || got != nil {
+		t.Fatalf("identification = %v, want null", got)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	nethttp "net/http"
 	"time"
 
@@ -111,6 +112,24 @@ func (s *Store) Stat(ctx context.Context, key string) (photo.Object, error) {
 		SizeBytes:   aws.ToInt64(out.ContentLength),
 		ContentType: aws.ToString(out.ContentType),
 	}, nil
+}
+
+// Open returns the content of the object stored under key, or
+// photo.ErrObjectNotFound. The caller closes it.
+func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		var respErr *awshttp.ResponseError
+		if errors.As(err, &respErr) && respErr.HTTPStatusCode() == nethttp.StatusNotFound {
+			return nil, photo.ErrObjectNotFound
+		}
+		return nil, fmt.Errorf("open %s: %w", key, err)
+	}
+
+	return out.Body, nil
 }
 
 // Delete removes the object stored under key. S3 answers a delete of a
