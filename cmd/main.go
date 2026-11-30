@@ -12,6 +12,7 @@ import (
 	"github.com/traily-org/server/internal/config"
 	"github.com/traily-org/server/internal/domain/ban"
 	"github.com/traily-org/server/internal/domain/report"
+	"github.com/traily-org/server/internal/domain/trail"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
 	"github.com/traily-org/server/migrations"
@@ -59,12 +60,14 @@ func main() {
 	authService.SetBanChecker(banService)
 
 	reportService := report.NewService(postgres.NewReportRepository(pool))
+	trailService := trail.NewService(postgres.NewTrailRepository(pool))
 
 	server, err := http.NewServer(http.Deps{
 		Users:            http.NewUserHandler(userService),
 		Auth:             http.NewAuthHandler(authService),
 		Moderation:       http.NewModerationHandler(banService),
 		Reports:          http.NewReportHandler(reportService),
+		Trails:           http.NewTrailHandler(trailService),
 		ReportRateLimit:  middleware.RateLimit(reportRateLimitRequests, rateLimitWindow),
 		Authenticate:     middleware.Authenticate(authService),
 		RejectBanned:     middleware.RejectBanned(banService),

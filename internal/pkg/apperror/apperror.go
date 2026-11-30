@@ -27,6 +27,9 @@ const (
 	CodeAccountBanned Code = "ACCOUNT_BANNED"
 	// CodeRateLimited reports a caller that exceeded its rate limit.
 	CodeRateLimited Code = "RATE_LIMITED"
+	// CodePayloadTooLarge reports a request body over the size limit of the
+	// endpoint.
+	CodePayloadTooLarge Code = "PAYLOAD_TOO_LARGE"
 	// CodeInternal reports an unexpected server-side failure.
 	CodeInternal Code = "INTERNAL_ERROR"
 )
@@ -112,6 +115,8 @@ func HTTPStatus(code Code) int {
 		return nethttp.StatusConflict
 	case CodeRateLimited:
 		return nethttp.StatusTooManyRequests
+	case CodePayloadTooLarge:
+		return nethttp.StatusRequestEntityTooLarge
 	default:
 		return nethttp.StatusInternalServerError
 	}
