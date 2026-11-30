@@ -424,3 +424,65 @@ func TestListTrails(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateTrail_SizeLimits(t *testing.T) {
+	point := `[6.1294, 45.8992], `
+	tooManyPoints := `{"type": "LineString", "coordinates": [` + strings.Repeat(point, 50000) + `[6.1301, 45.9004]]}`
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantCode   string
+		wantMsg    string
+	}{
+		{
+			"path over 50,000 points",
+			strings.Replace(createTrailBody, `{"type": "LineString", "coordinates": [[6.1294, 45.8992], [6.1301, 45.9004]]}`, tooManyPoints, 1),
+			nethttp.StatusBadRequest, "VALIDATION_ERROR", "coordinates: must be at most 50000",
+		},
+		{
+			"description over 2,000 characters",
+			strings.Replace(createTrailBody, `"Boucle autour du lac"`, `"`+strings.Repeat("a", 2001)+`"`, 1),
+			nethttp.StatusBadRequest, "VALIDATION_ERROR", "description: must be at most 2000 characters",
+		},
+		{
+			"body over 5 MB",
+			strings.Replace(createTrailBody, `"Boucle autour du lac"`, `"`+strings.Repeat("a", maxTrailBodyBytes)+`"`, 1),
+			nethttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body must be at most 5242880 bytes",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeTrailService{createFn: func(context.Context, trail.Trail) (trail.Trail, error) {
+				t.Fatal("the service must not be called")
+				return trail.Trail{}, nil
+			}}
+
+			rec, env := serveTrail(t, svc, nethttp.MethodPost, "/api/v1/trails", tt.body)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if env.Error == nil || env.Error.Code != tt.wantCode || !strings.Contains(env.Error.Message, tt.wantMsg) {
+				t.Fatalf("error = %+v, want %s containing %q", env.Error, tt.wantCode, tt.wantMsg)
+			}
+		})
+	}
+}
+
+func TestCreateTrail_AcceptsMaxPoints(t *testing.T) {
+	var received trail.Trail
+	path := `{"type": "LineString", "coordinates": [` + strings.Repeat(`[6.1294, 45.8992, 1200.5], `, 49999) + `[6.1301, 45.9004, 1210]]}`
+	body := strings.Replace(createTrailBody, `{"type": "LineString", "coordinates": [[6.1294, 45.8992], [6.1301, 45.9004]]}`, path, 1)
+
+	rec, _ := serveTrail(t, &fakeTrailService{createFn: echoCreate(&received)}, nethttp.MethodPost, "/api/v1/trails", body)
+
+	if rec.Code != nethttp.StatusCreated {
+		t.Fatalf("status = %d, want %d (%s)", rec.Code, nethttp.StatusCreated, rec.Body.String()[:200])
+	}
+	if len(received.Path) != 50000 {
+		t.Fatalf("path has %d points, want 50000", len(received.Path))
+	}
+}

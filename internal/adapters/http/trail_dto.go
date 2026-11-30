@@ -8,9 +8,11 @@ import (
 
 // geoJSONLineString is a GeoJSON LineString: coordinates are [longitude,
 // latitude] pairs. A third value (altitude) is accepted on input and ignored.
+// A line has at most 50,000 points: about 14 hours of recording at one point
+// per second.
 type geoJSONLineString struct {
 	Type        string      `json:"type" binding:"required,eq=LineString"`
-	Coordinates [][]float64 `json:"coordinates" binding:"required,min=2,dive,min=2,max=3"`
+	Coordinates [][]float64 `json:"coordinates" binding:"required,min=2,max=50000,dive,min=2,max=3"`
 }
 
 func newGeoJSONLineString(path []trail.Coordinate) geoJSONLineString {
@@ -74,7 +76,7 @@ func newTrailResponse(t trail.Trail) trailResponse {
 // reserved to curated content: neither is settable by clients.
 type createTrailRequest struct {
 	Name                     string             `json:"name" binding:"required,max=200"`
-	Description              *string            `json:"description"`
+	Description              *string            `json:"description" binding:"omitempty,max=2000"`
 	Difficulty               string             `json:"difficulty" binding:"omitempty,oneof=easy moderate hard expert"`
 	DistanceMeters           *float64           `json:"distance_meters" binding:"required,gte=0"`
 	ElevationGainMeters      *float64           `json:"elevation_gain_meters" binding:"required,gte=0"`

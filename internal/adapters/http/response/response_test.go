@@ -210,3 +210,17 @@ func TestBindError_UnknownError_ReturnsGenericMessage(t *testing.T) {
 		t.Errorf("got %d %+v, want 400 invalid request body", rec.Code, env.Error)
 	}
 }
+
+func TestBindError_BodyTooLarge_Returns413(t *testing.T) {
+	c, rec := newContext("")
+
+	response.BindError(c, fmt.Errorf("read body: %w", &nethttp.MaxBytesError{Limit: 1024}))
+
+	env := decodeError(t, rec)
+	if rec.Code != nethttp.StatusRequestEntityTooLarge || env.Error.Code != string(apperror.CodePayloadTooLarge) {
+		t.Errorf("got %d %+v, want 413 PAYLOAD_TOO_LARGE", rec.Code, env.Error)
+	}
+	if env.Error.Message != "request body must be at most 1024 bytes" {
+		t.Errorf("message = %q", env.Error.Message)
+	}
+}

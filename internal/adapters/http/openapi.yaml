@@ -361,7 +361,8 @@ paths:
       description: |
         Saves a trail owned by the authenticated user. A trail is published
         unless `is_published` is false; an unpublished trail is only visible
-        to its owner. Trails saved through the API are never official.
+        to its owner. Trails saved through the API are never official. The
+        request body is limited to 5 MB.
       requestBody:
         required: true
         content:
@@ -385,6 +386,16 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/AccountBanned"
+        "413":
+          description: The request body is over 5 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: PAYLOAD_TOO_LARGE
+                  message: request body must be at most 5242880 bytes
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -822,6 +833,7 @@ components:
         coordinates:
           type: array
           minItems: 2
+          maxItems: 50000
           items:
             type: array
             minItems: 2
@@ -842,6 +854,7 @@ components:
           maxLength: 200
         description:
           type: [string, "null"]
+          maxLength: 2000
         difficulty:
           allOf:
             - $ref: "#/components/schemas/TrailDifficulty"
@@ -1038,6 +1051,7 @@ components:
         - CONFLICT
         - ACCOUNT_BANNED
         - RATE_LIMITED
+        - PAYLOAD_TOO_LARGE
         - INTERNAL_ERROR
 
     ErrorEnvelope:

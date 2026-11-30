@@ -8,9 +8,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/traily-org/server/internal/adapters/http/middleware"
 	"github.com/traily-org/server/internal/adapters/http/response"
 	"github.com/traily-org/server/internal/pkg/apperror"
 )
+
+// maxTrailBodyBytes caps the body of POST /trails. A path of 50,000 points
+// with altitudes takes about 2.5 MB of JSON.
+const maxTrailBodyBytes = 5 << 20
 
 // codeMethodNotAllowed is the error code returned for 405 responses.
 const codeMethodNotAllowed apperror.Code = "METHOD_NOT_ALLOWED"
@@ -163,7 +168,7 @@ func (s *Server) registerRoutes() {
 	if d.Trails != nil {
 		trails := v1.Group("/trails", d.Authenticate, orNext(d.RejectBanned))
 		trails.GET("", d.Trails.ListByUser)
-		trails.POST("", d.Trails.Create)
+		trails.POST("", middleware.MaxBodyBytes(maxTrailBodyBytes), d.Trails.Create)
 		trails.GET("/:id", d.Trails.Get)
 	}
 
