@@ -25,6 +25,10 @@ tags:
     description: User profiles.
   - name: trails
     description: Hiking trails recorded by users.
+  - name: photos
+    description: |
+      Photo upload. Files go straight to the object storage through a
+      presigned URL, never through the API.
   - name: reports
     description: Reporting inappropriate content or users.
   - name: moderation
@@ -433,6 +437,102 @@ paths:
           $ref: "#/components/responses/AccountBanned"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /photos:
+    post:
+      tags: [photos]
+      operationId: requestPhotoUpload
+      summary: Request a photo upload
+      description: |
+        Records a pending photo of the authenticated user and returns the
+        request that uploads its file straight to the object storage. Send
+        `upload.method` to `upload.url` with exactly `upload.headers` and the
+        file as body, before `upload.expires_at` (15 minutes). The storage
+        refuses any other media type or size. Then call
+        `POST /photos/{id}/confirm`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestPhotoUploadRequest"
+      responses:
+        "201":
+          description: Pending photo and its upload request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PhotoUpload"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /photos/{id}/confirm:
+    post:
+      tags: [photos]
+      operationId: confirmPhotoUpload
+      summary: Confirm a photo upload
+      description: |
+        Marks the photo as uploaded once its file is in the storage.
+        Idempotent: confirming again returns the photo unchanged. A photo of
+        another user is answered 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Confirmed photo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Photo"
+        "400":
+          description: |
+            Invalid identifier, or the stored file is not a supported image
+            under 10 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: uploaded file does not match the requested upload
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The file has not been uploaded yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: CONFLICT
+                  message: photo has not been uploaded yet
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -929,6 +1029,67 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    RequestPhotoUploadRequest:
+      type: object
+      required: [content_type, size_bytes]
+      properties:
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp, image/heic]
+        size_bytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+          description: Exact size of the file. The upload URL only accepts this size.
+
+    Photo:
+      type: object
+      required: [id, user_id, storage_key, confirmed_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        storage_key:
+          type: string
+          description: Key of the file in the bucket, see docs/storage.md.
+          example: photos/6f1c2c1e-3a53-4a52-9d6c-1d4d4f6a7b10/9590d8cc-5d40-40c1-9359-49772d616da6.jpg
+        confirmed_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null while the upload is not confirmed.
+        created_at:
+          type: string
+          format: date-time
+
+    PhotoUpload:
+      type: object
+      required: [photo, upload]
+      properties:
+        photo:
+          $ref: "#/components/schemas/Photo"
+        upload:
+          type: object
+          required: [method, url, headers, expires_at]
+          properties:
+            method:
+              type: string
+              const: PUT
+            url:
+              type: string
+              format: uri
+              description: Presigned URL of the object storage.
+            headers:
+              type: object
+              additionalProperties:
+                type: string
+              description: Headers to send exactly, such as Content-Type and Content-Length.
+            expires_at:
+              type: string
+              format: date-time
 
     ReportTargetType:
       type: string

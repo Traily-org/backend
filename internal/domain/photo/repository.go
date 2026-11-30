@@ -15,6 +15,13 @@ type Repository interface {
 	// Confirm sets the confirmation date of the photo id, unless it is
 	// already set, and returns the photo.
 	Confirm(ctx context.Context, id string) (Photo, error)
+	// ListPendingBefore returns at most limit photos never confirmed and
+	// created before the given time, oldest first.
+	ListPendingBefore(ctx context.Context, before time.Time, limit int) ([]Photo, error)
+	// Delete removes the photo id. Deleting a missing photo is not an error.
+	Delete(ctx context.Context, id string) error
+	// ExistingKeys returns which of keys are the storage key of a photo.
+	ExistingKeys(ctx context.Context, keys []string) (map[string]bool, error)
 }
 
 // Storage is the object storage holding the photo files.
@@ -28,4 +35,10 @@ type Storage interface {
 	// Open returns the content of the object stored under key. The caller
 	// closes it.
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
+	// Delete removes the object stored under key. Deleting a missing object
+	// is not an error.
+	Delete(ctx context.Context, key string) error
+	// WalkObjects calls fn with the objects whose key starts with prefix,
+	// page by page, and stops at the first error fn returns.
+	WalkObjects(ctx context.Context, prefix string, fn func(objects []StoredObject) error) error
 }

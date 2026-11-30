@@ -104,7 +104,8 @@ fichier (10 Mo au plus). L'API enregistre une photo en attente et renvoie une UR
 présignée, valable 15 minutes, liée à ce type et à cette taille. Le client envoie le
 fichier directement au stockage avec cette URL et les en-têtes fournis, puis appelle
 `POST /api/v1/photos/{id}/confirm`. Les fichiers sont rangés sous
-`photos/<id utilisateur>/<id photo>.<extension>`.
+`photos/<id utilisateur>/<id photo>.<extension>` : la convention de nommage et ses raisons
+sont décrites dans [`docs/storage.md`](docs/storage.md).
 
 Les URLs présignées pointent vers `S3_PUBLIC_URL`, l'adresse du stockage vue par le
 client. Sur un téléphone physique, remplacer `localhost` par l'IP de la machine sur le
@@ -170,6 +171,34 @@ La commande est idempotente (on peut la relancer) et refuse de tourner si
   observation, un parcours ou un utilisateur (`target_type`, `target_id`, `reason`).
 - `GET /api/v1/moderation/reports` : liste pour le dashboard (modérateur ou admin),
   filtres `status`, `target_type`, pagination `limit`/`offset`.
+
+### Rétention et sauvegarde des photos
+
+**Rétention.** L'API applique la politique de rétention toutes les
+`PHOTO_RETENTION_INTERVAL` (1 h par défaut) :
+
+- une photo jamais confirmée est supprimée 24 h après sa création, avec son fichier s'il a
+  été envoyé ;
+- un fichier qu'aucune photo ne référence plus est supprimé une fois resté 24 h sans
+  modification. C'est le cas des fichiers d'un compte supprimé, dont les lignes `photos`
+  partent en cascade. Ce délai protège les fichiers tout juste écrits, par exemple pendant
+  une restauration ;
+- une photo confirmée est gardée tant que sa ligne existe.
+
+**Sauvegarde.** `task docker:backup` sauvegarde la base (`pg_dump`) puis le bucket dans
+`backups/<date UTC>/` (`db.dump` et `objects/`, ignorés par git). On peut lui passer un
+autre dossier : `task docker:backup -- /chemin/vers/dossier`. La base passe en premier : un
+fichier envoyé pendant la sauvegarde n'est au pire qu'un orphelin, supprimé ensuite par la
+rétention.
+
+**Restauration.** `task docker:restore -- backups/<date UTC>` remplace la base et le bucket
+par la sauvegarde : tout ce qui a été écrit depuis est perdu. La tâche demande une
+confirmation. L'API est arrêtée pendant la restauration, puis relancée si elle tournait.
+
+**Vérifier la procédure.** `task docker:backup:test` écrit un marqueur (une ligne dans une
+table dédiée et un objet sous `backup-check/`), sauvegarde, efface le marqueur, restaure et
+vérifie qu'il est revenu à l'identique. Elle restaure la stack de dev à son état de
+quelques secondes plus tôt : à ne lancer que sur une stack de dev.
 
 ### Sans Docker
 

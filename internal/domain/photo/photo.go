@@ -60,7 +60,7 @@ func (p Photo) Confirmed() bool {
 // photos/<user id>/<photo id>.<extension>. Grouping by user keeps the objects
 // of an account easy to list and delete.
 func StorageKey(userID, id string, c ContentType) string {
-	return "photos/" + userID + "/" + id + "." + extensions[c]
+	return KeyPrefix + userID + "/" + id + "." + extensions[c]
 }
 
 // UploadRequest asks for the upload of a new photo.
@@ -85,4 +85,10 @@ type Upload struct {
 type Object struct {
 	SizeBytes   int64
 	ContentType string
+}
+
+// StoredObject is an object listed from the storage.
+type StoredObject struct {
+	Key          string
+	LastModified time.Time
 }

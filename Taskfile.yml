@@ -50,6 +50,25 @@ tasks:
     cmds:
       - docker compose run --rm garage-check
 
+  docker:backup:
+    desc: back up the database and the bucket to backups/<timestamp> (or the given directory)
+    cmds:
+      - sh docker/backup/backup.sh {{.CLI_ARGS}}
+
+  docker:restore:
+    desc: "replace the database and the bucket with a backup: task docker:restore -- backups/<timestamp>"
+    prompt: This replaces the database and the bucket with the backup. Continue?
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - sh docker/backup/restore.sh {{.CLI_ARGS}}
+
+  docker:backup:test:
+    desc: check that a backup restores the database and the bucket (dev stack only)
+    prompt: This restores the dev database and bucket from a backup taken seconds before. Continue?
+    cmds:
+      - sh docker/backup/test.sh
+
   docker:dev:
     desc: run traily's api in dev mode, removing containers on stop
     cmds:

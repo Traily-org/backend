@@ -19,6 +19,7 @@ import (
 	"github.com/traily-org/server/internal/infrastructure/identification"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
+	"github.com/traily-org/server/internal/jobs"
 	"github.com/traily-org/server/migrations"
 )
 
@@ -90,6 +91,14 @@ func main() {
 		}
 	}
 	trailService := trail.NewService(postgres.NewTrailRepository(pool))
+
+	go jobs.Every(ctx, cfg.Storage.RetentionInterval, "photo retention", func(ctx context.Context) error {
+		report, err := photoService.Purge(ctx, time.Now())
+		if report.Pending > 0 || report.Orphans > 0 {
+			log.Info("photo retention", "pending_deleted", report.Pending, "orphans_deleted", report.Orphans)
+		}
+		return err
+	})
 
 	server, err := http.NewServer(http.Deps{
 		Users:            http.NewUserHandler(userService),

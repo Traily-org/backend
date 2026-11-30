@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,46 @@ func (f *fakeRepository) GetByID(_ context.Context, id string) (Photo, error) {
 	return p, nil
 }
 
+func (f *fakeRepository) ListPendingBefore(_ context.Context, before time.Time, limit int) ([]Photo, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	var pending []Photo
+	for _, p := range f.photos {
+		if !p.Confirmed() && p.CreatedAt.Before(before) {
+			pending = append(pending, p)
+		}
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt.Before(pending[j].CreatedAt) })
+	if len(pending) > limit {
+		pending = pending[:limit]
+	}
+	return pending, nil
+}
+
+func (f *fakeRepository) Delete(_ context.Context, id string) error {
+	if f.err != nil {
+		return f.err
+	}
+	delete(f.photos, id)
+	return nil
+}
+
+func (f *fakeRepository) ExistingKeys(_ context.Context, keys []string) (map[string]bool, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	existing := map[string]bool{}
+	for _, p := range f.photos {
+		for _, k := range keys {
+			if p.StorageKey == k {
+				existing[k] = true
+			}
+		}
+	}
+	return existing, nil
+}
+
 func (f *fakeRepository) Confirm(_ context.Context, id string) (Photo, error) {
 	f.confirmCalls++
 	p := f.photos[id]
@@ -60,6 +101,9 @@ type fakeStorage struct {
 	objects     map[string]Object
 	presignErr  error
 	statErr     error
+	deleted     []string
+	deleteErr   error
+	modified    map[string]time.Time
 }
 
 func (f *fakeStorage) PresignUpload(_ context.Context, key string, c ContentType, size int64, ttl time.Duration) (Upload, error) {
@@ -69,6 +113,39 @@ func (f *fakeStorage) PresignUpload(_ context.Context, key string, c ContentType
 	f.presigned = append(f.presigned, key)
 	f.contentType, f.sizeBytes, f.ttl = c, size, ttl
 	return Upload{Method: "PUT", URL: "https://storage.test/" + key}, nil
+}
+
+func (f *fakeStorage) Delete(_ context.Context, key string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	f.deleted = append(f.deleted, key)
+	delete(f.objects, key)
+	return nil
+}
+
+// WalkObjects serves the objects in pages of two, to exercise paging. An
+// object without an entry in modified was last modified long ago.
+func (f *fakeStorage) WalkObjects(_ context.Context, prefix string, fn func([]StoredObject) error) error {
+	var objects []StoredObject
+	for k := range f.objects {
+		if strings.HasPrefix(k, prefix) {
+			modified, ok := f.modified[k]
+			if !ok {
+				modified = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+			}
+			objects = append(objects, StoredObject{Key: k, LastModified: modified})
+		}
+	}
+	sort.Slice(objects, func(i, j int) bool { return objects[i].Key < objects[j].Key })
+	for len(objects) > 0 {
+		n := min(2, len(objects))
+		if err := fn(objects[:n]); err != nil {
+			return err
+		}
+		objects = objects[n:]
+	}
+	return nil
 }
 
 func (f *fakeStorage) Stat(_ context.Context, key string) (Object, error) {
