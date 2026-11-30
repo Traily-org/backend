@@ -104,6 +104,22 @@ services:
       - ./docker/garage:/scripts:ro
     entrypoint: ["sh", "/scripts/check.sh"]
 
+  # aws-cli bound to the bucket with the API key, used by the backup scripts:
+  # docker compose run --rm storage-tools '<aws command>'.
+  storage-tools:
+    image: amazon/aws-cli:2.27.0
+    profiles: ["tools"]
+    depends_on:
+      garage:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${S3_REGION}
+      AWS_ENDPOINT_URL: http://garage:3900
+      S3_BUCKET: ${S3_BUCKET}
+    entrypoint: ["sh", "-c"]
+
 volumes:
   go-mod-cache:
   go-build-cache:

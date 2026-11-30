@@ -2,3 +2,6 @@ bin/
 .env
 .superpowers
 tmp/
+
+# Database and bucket backups (task docker:backup)
+/backups/
