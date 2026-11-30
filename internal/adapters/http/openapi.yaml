@@ -23,6 +23,8 @@ tags:
     description: Account creation and session management.
   - name: users
     description: User profiles.
+  - name: trails
+    description: Hiking trails recorded by users.
   - name: reports
     description: Reporting inappropriate content or users.
   - name: moderation
@@ -305,6 +307,113 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/PublicUser"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /trails:
+    get:
+      tags: [trails]
+      operationId: listTrails
+      summary: List the trails of a user
+      description: |
+        Returns the trails saved by a user, most recent first. Unpublished
+        trails are only listed when the user asks for their own.
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Trails of the user, possibly empty.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Trail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [trails]
+      operationId: createTrail
+      summary: Save a trail
+      description: |
+        Saves a trail owned by the authenticated user. A trail is published
+        unless `is_published` is false; an unpublished trail is only visible
+        to its owner. Trails saved through the API are never official.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTrailRequest"
+      responses:
+        "201":
+          description: Trail saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Trail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /trails/{id}:
+    get:
+      tags: [trails]
+      operationId: getTrail
+      summary: Get a trail
+      description: |
+        Returns a trail. An unpublished trail is answered 404 to anyone but its
+        owner, so that its existence is not disclosed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The trail.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Trail"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -695,6 +804,118 @@ components:
       properties:
         tokens:
           $ref: "#/components/schemas/Tokens"
+
+    TrailDifficulty:
+      type: string
+      enum: [easy, moderate, hard, expert]
+
+    LineString:
+      type: object
+      description: |
+        GeoJSON LineString in WGS 84. Coordinates are `[longitude, latitude]`
+        pairs; a third value (altitude) is accepted on input and dropped.
+      required: [type, coordinates]
+      properties:
+        type:
+          type: string
+          const: LineString
+        coordinates:
+          type: array
+          minItems: 2
+          items:
+            type: array
+            minItems: 2
+            maxItems: 3
+            items:
+              type: number
+      example:
+        type: LineString
+        coordinates: [[6.1294, 45.8992], [6.1301, 45.9004]]
+
+    CreateTrailRequest:
+      type: object
+      required: [name, distance_meters, elevation_gain_meters, elevation_loss_meters, path]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: [string, "null"]
+        difficulty:
+          allOf:
+            - $ref: "#/components/schemas/TrailDifficulty"
+          default: moderate
+        distance_meters:
+          type: number
+          minimum: 0
+        elevation_gain_meters:
+          type: number
+          minimum: 0
+        elevation_loss_meters:
+          type: number
+          minimum: 0
+        estimated_duration_seconds:
+          type: [integer, "null"]
+          minimum: 0
+        path:
+          $ref: "#/components/schemas/LineString"
+        is_published:
+          type: boolean
+          default: true
+
+    Trail:
+      type: object
+      required:
+        - id
+        - user_id
+        - name
+        - description
+        - difficulty
+        - distance_meters
+        - elevation_gain_meters
+        - elevation_loss_meters
+        - estimated_duration_seconds
+        - path
+        - is_official
+        - is_published
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: [string, "null"]
+          format: uuid
+          description: Null once the owner deleted their account.
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        difficulty:
+          $ref: "#/components/schemas/TrailDifficulty"
+        distance_meters:
+          type: number
+        elevation_gain_meters:
+          type: number
+        elevation_loss_meters:
+          type: number
+        estimated_duration_seconds:
+          type: [integer, "null"]
+        path:
+          $ref: "#/components/schemas/LineString"
+        is_official:
+          type: boolean
+          description: Curated by Traily. Never set through the API.
+        is_published:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
     ReportTargetType:
       type: string
