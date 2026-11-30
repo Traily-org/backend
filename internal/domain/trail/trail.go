@@ -52,3 +52,9 @@ type Trail struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
+
+// OwnedBy reports whether userID is the owner of t. A trail whose owner
+// deleted their account is owned by nobody.
+func (t Trail) OwnedBy(userID string) bool {
+	return t.UserID != nil && userID != "" && *t.UserID == userID
+}

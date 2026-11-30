@@ -9,22 +9,29 @@ import (
 
 // fakeRepository records the trails it receives and echoes them back.
 type fakeRepository struct {
-	created     *Trail
-	createCalls int
-	listedFor   string
-	stored      []Trail
-	err         error
+	created            *Trail
+	createCalls        int
+	listedFor          string
+	includeUnpublished bool
+	stored             []Trail
+	// found is what GetByID returns. It defaults to a published trail.
+	found *Trail
+	err   error
 }
 
 func (f *fakeRepository) GetByID(_ context.Context, _ string) (Trail, error) {
 	if f.err != nil {
 		return Trail{}, f.err
 	}
-	return Trail{ID: "stored"}, nil
+	if f.found != nil {
+		return *f.found, nil
+	}
+	return Trail{ID: "stored", IsPublished: true}, nil
 }
 
-func (f *fakeRepository) ListByUserID(_ context.Context, userID string) ([]Trail, error) {
+func (f *fakeRepository) ListByUserID(_ context.Context, userID string, includeUnpublished bool) ([]Trail, error) {
 	f.listedFor = userID
+	f.includeUnpublished = includeUnpublished
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -172,7 +179,7 @@ func TestService_Create_RepositoryError(t *testing.T) {
 func TestService_ListByUser(t *testing.T) {
 	repo := &fakeRepository{stored: []Trail{{ID: "a"}, {ID: "b"}}}
 
-	trails, err := NewService(repo).ListByUser(context.Background(), "user-1")
+	trails, err := NewService(repo).ListByUser(context.Background(), "user-1", "user-1")
 	if err != nil {
 		t.Fatalf("ListByUser() error = %v", err)
 	}
@@ -180,12 +187,27 @@ func TestService_ListByUser(t *testing.T) {
 	if repo.listedFor != "user-1" || len(trails) != 2 {
 		t.Fatalf("ListByUser() queried %q and returned %d trails", repo.listedFor, len(trails))
 	}
+	if !repo.includeUnpublished {
+		t.Fatal("the owner must see their unpublished trails")
+	}
+}
+
+func TestService_ListByUser_OtherViewerSeesPublishedOnly(t *testing.T) {
+	repo := &fakeRepository{}
+
+	if _, err := NewService(repo).ListByUser(context.Background(), "user-2", "user-1"); err != nil {
+		t.Fatalf("ListByUser() error = %v", err)
+	}
+
+	if repo.listedFor != "user-1" || repo.includeUnpublished {
+		t.Fatalf("ListByUser() queried %q with includeUnpublished=%v, want published trails of user-1 only", repo.listedFor, repo.includeUnpublished)
+	}
 }
 
 func TestService_ListByUser_RequiresUser(t *testing.T) {
 	repo := &fakeRepository{}
 
-	if _, err := NewService(repo).ListByUser(context.Background(), ""); !errors.Is(err, ErrUserRequired) {
+	if _, err := NewService(repo).ListByUser(context.Background(), "user-1", ""); !errors.Is(err, ErrUserRequired) {
 		t.Fatalf("ListByUser() error = %v, want %v", err, ErrUserRequired)
 	}
 	if repo.listedFor != "" {
@@ -194,12 +216,40 @@ func TestService_ListByUser_RequiresUser(t *testing.T) {
 }
 
 func TestService_Get(t *testing.T) {
-	got, err := NewService(&fakeRepository{}).Get(context.Background(), "stored")
+	got, err := NewService(&fakeRepository{}).Get(context.Background(), "user-2", "stored")
 	if err != nil || got.ID != "stored" {
 		t.Fatalf("Get() = %+v, %v", got, err)
 	}
 
-	if _, err := NewService(&fakeRepository{err: ErrNotFound}).Get(context.Background(), "x"); !errors.Is(err, ErrNotFound) {
+	if _, err := NewService(&fakeRepository{err: ErrNotFound}).Get(context.Background(), "user-2", "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Get() error = %v, want %v", err, ErrNotFound)
+	}
+}
+
+func TestService_Get_Unpublished(t *testing.T) {
+	owner := "user-1"
+	private := Trail{ID: "private", UserID: &owner}
+	orphan := Trail{ID: "orphan"}
+
+	tests := []struct {
+		name    string
+		found   Trail
+		viewer  string
+		wantErr error
+	}{
+		{"owner sees it", private, "user-1", nil},
+		{"another user does not", private, "user-2", ErrNotFound},
+		{"nobody sees an unpublished orphan", orphan, "user-1", ErrNotFound},
+		{"an empty viewer never owns it", orphan, "", ErrNotFound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewService(&fakeRepository{found: &tt.found}).Get(context.Background(), tt.viewer, tt.found.ID)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Get() error = %v, want %v", err, tt.wantErr)
+			}
+		})
 	}
 }

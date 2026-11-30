@@ -70,9 +70,9 @@ func newTrailResponse(t trail.Trail) trailResponse {
 
 // createTrailRequest is the payload of POST /trails. Metrics are pointers so
 // that a missing value is rejected while an explicit 0 (e.g. no elevation
-// loss) is accepted. is_official is deliberately not settable by clients.
+// loss) is accepted. The owner is the authenticated user and is_official is
+// reserved to curated content: neither is settable by clients.
 type createTrailRequest struct {
-	UserID                   string             `json:"user_id" binding:"required,uuid"`
 	Name                     string             `json:"name" binding:"required,max=200"`
 	Description              *string            `json:"description"`
 	Difficulty               string             `json:"difficulty" binding:"omitempty,oneof=easy moderate hard expert"`

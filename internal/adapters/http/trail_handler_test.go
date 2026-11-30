@@ -14,24 +14,27 @@ import (
 )
 
 type fakeTrailService struct {
-	getFn    func(ctx context.Context, id string) (trail.Trail, error)
-	listFn   func(ctx context.Context, userID string) ([]trail.Trail, error)
+	getFn    func(ctx context.Context, viewerID, id string) (trail.Trail, error)
+	listFn   func(ctx context.Context, viewerID, userID string) ([]trail.Trail, error)
 	createFn func(ctx context.Context, t trail.Trail) (trail.Trail, error)
 }
 
-func (f *fakeTrailService) Get(ctx context.Context, id string) (trail.Trail, error) {
-	return f.getFn(ctx, id)
+func (f *fakeTrailService) Get(ctx context.Context, viewerID, id string) (trail.Trail, error) {
+	return f.getFn(ctx, viewerID, id)
 }
 
-func (f *fakeTrailService) ListByUser(ctx context.Context, userID string) ([]trail.Trail, error) {
-	return f.listFn(ctx, userID)
+func (f *fakeTrailService) ListByUser(ctx context.Context, viewerID, userID string) ([]trail.Trail, error) {
+	return f.listFn(ctx, viewerID, userID)
 }
 
 func (f *fakeTrailService) Create(ctx context.Context, t trail.Trail) (trail.Trail, error) {
 	return f.createFn(ctx, t)
 }
 
-const sampleUserID = "6f1c2c1e-3a53-4a52-9d6c-1d4d4f6a7b10"
+const (
+	sampleUserID = "6f1c2c1e-3a53-4a52-9d6c-1d4d4f6a7b10"
+	otherUserID  = "9b2d7e4a-5c61-4f0e-8a3b-2e7f1c9d0a42"
+)
 
 var (
 	ownerID     = sampleUserID
@@ -58,7 +61,6 @@ var (
 )
 
 const createTrailBody = `{
-	"user_id": "` + sampleUserID + `",
 	"name": "Tour du lac",
 	"description": "Boucle autour du lac",
 	"difficulty": "easy",
@@ -69,7 +71,15 @@ const createTrailBody = `{
 	"path": {"type": "LineString", "coordinates": [[6.1294, 45.8992], [6.1301, 45.9004]]}
 }`
 
+// serveTrail sends a request authenticated as sampleUserID.
 func serveTrail(t *testing.T, svc *fakeTrailService, method, path, body string) (*httptest.ResponseRecorder, envelope) {
+	t.Helper()
+	return serveTrailAs(t, svc, method, path, body, sampleUserID)
+}
+
+// serveTrailAs sends a request authenticated as userID, or anonymous when
+// userID is empty.
+func serveTrailAs(t *testing.T, svc *fakeTrailService, method, path, body, userID string) (*httptest.ResponseRecorder, envelope) {
 	t.Helper()
 
 	srv, err := NewServer(Deps{
@@ -85,7 +95,9 @@ func serveTrail(t *testing.T, svc *fakeTrailService, method, path, body string) 
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set(testUserHeader, sampleUserID)
+	if userID != "" {
+		req.Header.Set(testUserHeader, userID)
+	}
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 
@@ -156,6 +168,39 @@ func TestCreateTrail_Created(t *testing.T) {
 	}
 }
 
+func TestCreateTrail_OwnerIsTheAuthenticatedUser(t *testing.T) {
+	var received trail.Trail
+	body := strings.Replace(createTrailBody, `{`, `{"user_id": "`+otherUserID+`",`, 1)
+
+	rec, _ := serveTrail(t, &fakeTrailService{createFn: echoCreate(&received)}, nethttp.MethodPost, "/api/v1/trails", body)
+
+	if rec.Code != nethttp.StatusCreated {
+		t.Fatalf("status = %d, want %d (%s)", rec.Code, nethttp.StatusCreated, rec.Body.String())
+	}
+	if received.UserID == nil || *received.UserID != sampleUserID {
+		t.Fatalf("service received user = %v, want the authenticated %q", received.UserID, sampleUserID)
+	}
+}
+
+func TestTrailRoutes_RequireAuthentication(t *testing.T) {
+	for _, tt := range []struct{ method, path, body string }{
+		{nethttp.MethodPost, "/api/v1/trails", createTrailBody},
+		{nethttp.MethodGet, "/api/v1/trails/trail-1", ""},
+		{nethttp.MethodGet, "/api/v1/trails?user_id=" + sampleUserID, ""},
+	} {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			rec, env := serveTrailAs(t, &fakeTrailService{}, tt.method, tt.path, tt.body, "")
+
+			if rec.Code != nethttp.StatusUnauthorized {
+				t.Fatalf("status = %d, want %d", rec.Code, nethttp.StatusUnauthorized)
+			}
+			if env.Error == nil || env.Error.Code != "UNAUTHORIZED" {
+				t.Fatalf("error = %+v, want UNAUTHORIZED", env.Error)
+			}
+		})
+	}
+}
+
 func TestCreateTrail_IgnoresOfficialFlag(t *testing.T) {
 	var received trail.Trail
 	body := strings.Replace(createTrailBody, `"difficulty": "easy",`, `"difficulty": "easy", "is_official": true,`, 1)
@@ -173,7 +218,6 @@ func TestCreateTrail_IgnoresOfficialFlag(t *testing.T) {
 func TestCreateTrail_UnpublishedAndZeroMetrics(t *testing.T) {
 	var received trail.Trail
 	body := `{
-		"user_id": "` + sampleUserID + `",
 		"name": "Plat",
 		"distance_meters": 1000,
 		"elevation_gain_meters": 0,
@@ -206,15 +250,13 @@ func TestCreateTrail_ValidationErrors(t *testing.T) {
 	}{
 		{"empty body", ``, "request body is required"},
 		{"invalid JSON", `{`, "request body is not valid JSON"},
-		{"missing user", strings.Replace(createTrailBody, `"user_id": "`+sampleUserID+`",`, ``, 1), "user_id: is required"},
-		{"user not a UUID", strings.Replace(createTrailBody, sampleUserID, "bob", 1), "user_id: must be a valid UUID"},
 		{"missing name", strings.Replace(createTrailBody, `"name": "Tour du lac",`, ``, 1), "name: is required"},
 		{"unknown difficulty", strings.Replace(createTrailBody, `"easy"`, `"impossible"`, 1), "difficulty: must be one of"},
 		{"missing distance", strings.Replace(createTrailBody, `"distance_meters": 4200.5,`, ``, 1), "distance_meters: is required"},
 		{"negative distance", strings.Replace(createTrailBody, `4200.5`, `-1`, 1), "distance_meters: must be greater than or equal to 0"},
 		{"negative elevation gain", strings.Replace(createTrailBody, `"elevation_gain_meters": 120`, `"elevation_gain_meters": -5`, 1), "elevation_gain_meters: must be greater than or equal to 0"},
 		{"negative duration", strings.Replace(createTrailBody, `5400`, `-1`, 1), "estimated_duration_seconds: must be greater than or equal to 0"},
-		{"missing path", `{"user_id": "` + sampleUserID + `", "name": "x", "distance_meters": 1, "elevation_gain_meters": 0, "elevation_loss_meters": 0}`, "path: is required"},
+		{"missing path", `{"name": "x", "distance_meters": 1, "elevation_gain_meters": 0, "elevation_loss_meters": 0}`, "path: is required"},
 		{"path not a LineString", strings.Replace(createTrailBody, `"LineString"`, `"Point"`, 1), "type: is invalid"},
 		{"path with one point", strings.Replace(createTrailBody, `[[6.1294, 45.8992], [6.1301, 45.9004]]`, `[[6.1294, 45.8992]]`, 1), "coordinates: must be at least 2"},
 		{"point with one value", strings.Replace(createTrailBody, `[6.1301, 45.9004]`, `[6.1301]`, 1), "must be at least 2"},
@@ -281,9 +323,9 @@ func TestCreateTrail_ServiceErrors(t *testing.T) {
 
 func TestGetTrail(t *testing.T) {
 	t.Run("found", func(t *testing.T) {
-		var gotID string
-		svc := &fakeTrailService{getFn: func(_ context.Context, id string) (trail.Trail, error) {
-			gotID = id
+		var gotViewer, gotID string
+		svc := &fakeTrailService{getFn: func(_ context.Context, viewerID, id string) (trail.Trail, error) {
+			gotViewer, gotID = viewerID, id
 			return sampleTrail, nil
 		}}
 
@@ -292,8 +334,8 @@ func TestGetTrail(t *testing.T) {
 		if rec.Code != nethttp.StatusOK {
 			t.Fatalf("status = %d, want %d", rec.Code, nethttp.StatusOK)
 		}
-		if gotID != "trail-1" {
-			t.Fatalf("service received id %q", gotID)
+		if gotViewer != sampleUserID || gotID != "trail-1" {
+			t.Fatalf("service received viewer %q and id %q", gotViewer, gotID)
 		}
 		var data trailResponse
 		if err := json.Unmarshal(env.Data, &data); err != nil {
@@ -308,7 +350,7 @@ func TestGetTrail(t *testing.T) {
 	})
 
 	t.Run("not found", func(t *testing.T) {
-		svc := &fakeTrailService{getFn: func(context.Context, string) (trail.Trail, error) {
+		svc := &fakeTrailService{getFn: func(context.Context, string, string) (trail.Trail, error) {
 			return trail.Trail{}, trail.ErrNotFound
 		}}
 
@@ -325,19 +367,19 @@ func TestGetTrail(t *testing.T) {
 
 func TestListTrails(t *testing.T) {
 	t.Run("returns the trails of the user", func(t *testing.T) {
-		var gotUserID string
-		svc := &fakeTrailService{listFn: func(_ context.Context, userID string) ([]trail.Trail, error) {
-			gotUserID = userID
+		var gotViewer, gotUserID string
+		svc := &fakeTrailService{listFn: func(_ context.Context, viewerID, userID string) ([]trail.Trail, error) {
+			gotViewer, gotUserID = viewerID, userID
 			return []trail.Trail{sampleTrail, sampleTrail}, nil
 		}}
 
-		rec, env := serveTrail(t, svc, nethttp.MethodGet, "/api/v1/trails?user_id="+sampleUserID, "")
+		rec, env := serveTrailAs(t, svc, nethttp.MethodGet, "/api/v1/trails?user_id="+sampleUserID, "", otherUserID)
 
 		if rec.Code != nethttp.StatusOK {
 			t.Fatalf("status = %d, want %d (%s)", rec.Code, nethttp.StatusOK, rec.Body.String())
 		}
-		if gotUserID != sampleUserID {
-			t.Fatalf("service received user %q, want %q", gotUserID, sampleUserID)
+		if gotViewer != otherUserID || gotUserID != sampleUserID {
+			t.Fatalf("service received viewer %q and user %q, want %q and %q", gotViewer, gotUserID, otherUserID, sampleUserID)
 		}
 		var data []trailResponse
 		if err := json.Unmarshal(env.Data, &data); err != nil || len(data) != 2 {
@@ -346,7 +388,7 @@ func TestListTrails(t *testing.T) {
 	})
 
 	t.Run("no trail is an empty array", func(t *testing.T) {
-		svc := &fakeTrailService{listFn: func(context.Context, string) ([]trail.Trail, error) {
+		svc := &fakeTrailService{listFn: func(context.Context, string, string) ([]trail.Trail, error) {
 			return nil, nil
 		}}
 
@@ -366,7 +408,7 @@ func TestListTrails(t *testing.T) {
 		"user_id left blank ": "/api/v1/trails?user_id=",
 	} {
 		t.Run(name, func(t *testing.T) {
-			svc := &fakeTrailService{listFn: func(context.Context, string) ([]trail.Trail, error) {
+			svc := &fakeTrailService{listFn: func(context.Context, string, string) ([]trail.Trail, error) {
 				t.Fatal("the service must not be called")
 				return nil, errors.New("unreachable")
 			}}

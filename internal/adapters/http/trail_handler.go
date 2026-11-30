@@ -6,14 +6,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/traily-org/server/internal/adapters/http/middleware"
 	"github.com/traily-org/server/internal/adapters/http/response"
 	"github.com/traily-org/server/internal/domain/trail"
 )
 
 // trailService is the subset of the trail domain service used by TrailHandler.
 type trailService interface {
-	Get(ctx context.Context, id string) (trail.Trail, error)
-	ListByUser(ctx context.Context, userID string) ([]trail.Trail, error)
+	Get(ctx context.Context, viewerID, id string) (trail.Trail, error)
+	ListByUser(ctx context.Context, viewerID, userID string) ([]trail.Trail, error)
 	Create(ctx context.Context, t trail.Trail) (trail.Trail, error)
 }
 
@@ -27,9 +28,16 @@ func NewTrailHandler(service trailService) *TrailHandler {
 	return &TrailHandler{service: service}
 }
 
-// Get handles GET /trails/:id.
+// Get handles GET /trails/:id. An unpublished trail is only visible to its
+// owner.
 func (h *TrailHandler) Get(ctx *gin.Context) {
-	t, err := h.service.Get(ctx.Request.Context(), ctx.Param("id"))
+	viewerID, ok := middleware.UserID(ctx)
+	if !ok {
+		response.Error(ctx, errAuthenticationRequired)
+		return
+	}
+
+	t, err := h.service.Get(ctx.Request.Context(), viewerID, ctx.Param("id"))
 	if err != nil {
 		response.Error(ctx, err)
 		return
@@ -39,15 +47,22 @@ func (h *TrailHandler) Get(ctx *gin.Context) {
 }
 
 // ListByUser handles GET /trails?user_id=..., returning the trails saved by
-// that user, most recent first.
+// that user, most recent first. Unpublished trails are only listed for their
+// owner.
 func (h *TrailHandler) ListByUser(ctx *gin.Context) {
+	viewerID, ok := middleware.UserID(ctx)
+	if !ok {
+		response.Error(ctx, errAuthenticationRequired)
+		return
+	}
+
 	var query listTrailsQuery
 	if err := ctx.ShouldBindQuery(&query); err != nil {
 		response.BindError(ctx, err)
 		return
 	}
 
-	trails, err := h.service.ListByUser(ctx.Request.Context(), query.UserID)
+	trails, err := h.service.ListByUser(ctx.Request.Context(), viewerID, query.UserID)
 	if err != nil {
 		response.Error(ctx, err)
 		return
@@ -61,8 +76,15 @@ func (h *TrailHandler) ListByUser(ctx *gin.Context) {
 	response.JSON(ctx, nethttp.StatusOK, responses)
 }
 
-// Create handles POST /trails: it saves a trail for the user in the payload.
+// Create handles POST /trails: it saves a trail owned by the authenticated
+// user.
 func (h *TrailHandler) Create(ctx *gin.Context) {
+	ownerID, ok := middleware.UserID(ctx)
+	if !ok {
+		response.Error(ctx, errAuthenticationRequired)
+		return
+	}
+
 	var req createTrailRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.BindError(ctx, err)
@@ -70,7 +92,7 @@ func (h *TrailHandler) Create(ctx *gin.Context) {
 	}
 
 	t := trail.Trail{
-		UserID:                   &req.UserID,
+		UserID:                   &ownerID,
 		Name:                     req.Name,
 		Description:              req.Description,
 		Difficulty:               trail.Difficulty(req.Difficulty),

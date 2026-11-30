@@ -16,7 +16,8 @@ import (
 )
 
 // newTrailAPI builds the real stack (HTTP, services, PostgreSQL) and returns a
-// helper sending requests to it, plus the id of an existing user.
+// helper sending requests authenticated as an existing user, plus that user's
+// id.
 func newTrailAPI(t *testing.T) (func(method, path, body string) (*httptest.ResponseRecorder, envelope), string) {
 	t.Helper()
 
@@ -56,8 +57,7 @@ func newTrailAPI(t *testing.T) (func(method, path, body string) (*httptest.Respo
 func TestTrailAPI_SaveThenConsult(t *testing.T) {
 	send, userID := newTrailAPI(t)
 
-	body := strings.Replace(createTrailBody, sampleUserID, userID, 1)
-	rec, env := send(nethttp.MethodPost, "/api/v1/trails", body)
+	rec, env := send(nethttp.MethodPost, "/api/v1/trails", createTrailBody)
 	if rec.Code != nethttp.StatusCreated {
 		t.Fatalf("POST /trails status = %d, want %d (%s)", rec.Code, nethttp.StatusCreated, rec.Body.String())
 	}
@@ -96,7 +96,7 @@ func TestTrailAPI_SaveThenConsult(t *testing.T) {
 }
 
 func TestTrailAPI_Errors(t *testing.T) {
-	send, userID := newTrailAPI(t)
+	send, _ := newTrailAPI(t)
 
 	tests := []struct {
 		name       string
@@ -106,8 +106,7 @@ func TestTrailAPI_Errors(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{"unknown owner", nethttp.MethodPost, "/api/v1/trails", createTrailBody, nethttp.StatusBadRequest, "VALIDATION_ERROR"},
-		{"longitude out of range", nethttp.MethodPost, "/api/v1/trails", strings.NewReplacer(sampleUserID, userID, "6.1294", "200").Replace(createTrailBody), nethttp.StatusBadRequest, "VALIDATION_ERROR"},
+		{"longitude out of range", nethttp.MethodPost, "/api/v1/trails", strings.Replace(createTrailBody, "6.1294", "200", 1), nethttp.StatusBadRequest, "VALIDATION_ERROR"},
 		{"unknown trail", nethttp.MethodGet, "/api/v1/trails/00000000-0000-0000-0000-000000000000", "", nethttp.StatusNotFound, "NOT_FOUND"},
 		{"malformed trail id", nethttp.MethodGet, "/api/v1/trails/not-a-uuid", "", nethttp.StatusBadRequest, "VALIDATION_ERROR"},
 	}

@@ -19,19 +19,30 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-// Get returns the trail identified by id, or ErrNotFound.
-func (s *Service) Get(ctx context.Context, id string) (Trail, error) {
-	return s.repo.GetByID(ctx, id)
+// Get returns the trail identified by id as seen by viewerID, or ErrNotFound.
+// An unpublished trail is private: only its owner sees it, anyone else gets
+// ErrNotFound so its existence is not disclosed.
+func (s *Service) Get(ctx context.Context, viewerID, id string) (Trail, error) {
+	t, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return Trail{}, err
+	}
+	if !t.IsPublished && !t.OwnedBy(viewerID) {
+		return Trail{}, ErrNotFound
+	}
+
+	return t, nil
 }
 
-// ListByUser returns the trails saved by the given user, most recent first.
-// It returns ErrUserRequired when userID is empty.
-func (s *Service) ListByUser(ctx context.Context, userID string) ([]Trail, error) {
+// ListByUser returns the trails saved by userID as seen by viewerID, most
+// recent first: all of them for the owner, only the published ones for anyone
+// else. It returns ErrUserRequired when userID is empty.
+func (s *Service) ListByUser(ctx context.Context, viewerID, userID string) ([]Trail, error) {
 	if userID == "" {
 		return nil, ErrUserRequired
 	}
 
-	return s.repo.ListByUserID(ctx, userID)
+	return s.repo.ListByUserID(ctx, userID, viewerID == userID)
 }
 
 // Create validates t and saves it. The trail must have an owner, a name, a

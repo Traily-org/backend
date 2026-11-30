@@ -64,7 +64,7 @@ func TestService_CreateAndGet(t *testing.T) {
 		t.Fatalf("Create() dates = %v / %v, want them set by the database", created.CreatedAt, created.UpdatedAt)
 	}
 
-	fetched, err := svc.Get(ctx, created.ID)
+	fetched, err := svc.Get(ctx, userID, created.ID)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
@@ -176,7 +176,7 @@ func TestService_Create_InvalidTrailIsNotStored(t *testing.T) {
 func TestService_Get_NotFound(t *testing.T) {
 	svc, _ := newTestService(t)
 
-	if _, err := svc.Get(context.Background(), missingID); !errors.Is(err, trail.ErrNotFound) {
+	if _, err := svc.Get(context.Background(), missingID, missingID); !errors.Is(err, trail.ErrNotFound) {
 		t.Fatalf("Get() error = %v, want %v", err, trail.ErrNotFound)
 	}
 }
@@ -184,7 +184,7 @@ func TestService_Get_NotFound(t *testing.T) {
 func TestService_Get_InvalidID(t *testing.T) {
 	svc, _ := newTestService(t)
 
-	_, err := svc.Get(context.Background(), "not-a-uuid")
+	_, err := svc.Get(context.Background(), missingID, "not-a-uuid")
 
 	var appErr *apperror.Error
 	if !errors.As(err, &appErr) || appErr.Code != apperror.CodeValidation {
@@ -211,7 +211,7 @@ func TestService_ListByUser(t *testing.T) {
 		t.Fatalf("Create() error = %v", err)
 	}
 
-	trails, err := svc.ListByUser(ctx, alice)
+	trails, err := svc.ListByUser(ctx, alice, alice)
 	if err != nil {
 		t.Fatalf("ListByUser() error = %v", err)
 	}
@@ -235,7 +235,8 @@ func TestService_ListByUser(t *testing.T) {
 func TestService_ListByUser_NoTrail(t *testing.T) {
 	svc, pool := newTestService(t)
 
-	trails, err := svc.ListByUser(context.Background(), testutil.CreateUser(t, pool))
+	userID := testutil.CreateUser(t, pool)
+	trails, err := svc.ListByUser(context.Background(), userID, userID)
 	if err != nil {
 		t.Fatalf("ListByUser() error = %v", err)
 	}
@@ -257,11 +258,45 @@ func TestService_TrailsSurviveTheirOwnerDeletion(t *testing.T) {
 		t.Fatalf("delete user: %v", err)
 	}
 
-	fetched, err := svc.Get(ctx, created.ID)
+	fetched, err := svc.Get(ctx, missingID, created.ID)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
 	if fetched.UserID != nil {
 		t.Fatalf("user = %v, want nil once the owner is deleted", *fetched.UserID)
+	}
+}
+
+func TestService_UnpublishedTrailsAreVisibleToTheirOwnerOnly(t *testing.T) {
+	svc, pool := newTestService(t)
+	ctx := context.Background()
+	alice := testutil.CreateUser(t, pool)
+	bob := testutil.CreateUser(t, pool)
+
+	public, err := svc.Create(ctx, newTrail(alice, "Publique"))
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	draft := newTrail(alice, "Brouillon")
+	draft.IsPublished = false
+	private, err := svc.Create(ctx, draft)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	if _, err := svc.Get(ctx, alice, private.ID); err != nil {
+		t.Fatalf("Get() by the owner error = %v", err)
+	}
+	if _, err := svc.Get(ctx, bob, private.ID); !errors.Is(err, trail.ErrNotFound) {
+		t.Fatalf("Get() by another user error = %v, want %v", err, trail.ErrNotFound)
+	}
+
+	own, err := svc.ListByUser(ctx, alice, alice)
+	if err != nil || len(own) != 2 {
+		t.Fatalf("ListByUser() by the owner = %d trails (err %v), want 2", len(own), err)
+	}
+	seen, err := svc.ListByUser(ctx, bob, alice)
+	if err != nil || len(seen) != 1 || seen[0].ID != public.ID {
+		t.Fatalf("ListByUser() by another user = %v (err %v), want only the published trail", seen, err)
 	}
 }

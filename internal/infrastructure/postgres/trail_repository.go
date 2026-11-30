@@ -35,8 +35,9 @@ func (r *TrailRepository) GetByID(ctx context.Context, id string) (trail.Trail, 
 }
 
 // ListByUserID returns the trails owned by userID, most recent first.
-func (r *TrailRepository) ListByUserID(ctx context.Context, userID string) ([]trail.Trail, error) {
-	rows, err := r.pool.Query(ctx, listTrailsByUserQuery, userID)
+// Unpublished trails are left out unless includeUnpublished is set.
+func (r *TrailRepository) ListByUserID(ctx context.Context, userID string, includeUnpublished bool) ([]trail.Trail, error) {
+	rows, err := r.pool.Query(ctx, listTrailsByUserQuery, userID, includeUnpublished)
 	if err != nil {
 		return nil, mapError(err, trail.ErrNotFound)
 	}
