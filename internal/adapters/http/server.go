@@ -54,6 +54,8 @@ type ReportRoutes interface {
 type PhotoRoutes interface {
 	RequestUpload(c *gin.Context)
 	Confirm(c *gin.Context)
+}
+
 // TrailRoutes are the /trails endpoints.
 type TrailRoutes interface {
 	Get(c *gin.Context)
@@ -114,6 +116,7 @@ func NewServer(deps Deps) (*Server, error) {
 	}
 	if deps.Photos != nil && deps.Authenticate == nil {
 		return nil, errors.New("photo routes need Authenticate")
+	}
 	if deps.Trails != nil && deps.Authenticate == nil {
 		return nil, errors.New("trail routes need Authenticate")
 	}
@@ -177,6 +180,8 @@ func (s *Server) registerRoutes() {
 		photos := v1.Group("/photos", d.Authenticate, orNext(d.RejectBanned))
 		photos.POST("", d.Photos.RequestUpload)
 		photos.POST("/:id/confirm", d.Photos.Confirm)
+	}
+
 	if d.Trails != nil {
 		trails := v1.Group("/trails", d.Authenticate, orNext(d.RejectBanned))
 		trails.GET("", d.Trails.ListByUser)
