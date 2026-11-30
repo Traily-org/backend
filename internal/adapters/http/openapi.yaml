@@ -13,6 +13,9 @@ info:
     Protected endpoints expect an `Authorization: Bearer <access_token>`
     header. Access tokens are short-lived JWTs (15 minutes by default);
     exchange the refresh token on `POST /auth/refresh` to get a new pair.
+
+    A banned user gets `403 ACCOUNT_BANNED` on every protected endpoint but
+    `DELETE /users/me`, even with an access token issued before the ban.
 servers:
   - url: /api/v1
 tags:
@@ -20,6 +23,10 @@ tags:
     description: Account creation and session management.
   - name: users
     description: User profiles.
+  - name: reports
+    description: Reporting inappropriate content or users.
+  - name: moderation
+    description: Moderator tools. Restricted to moderators and admins.
   - name: meta
     description: API description.
 security:
@@ -69,6 +76,8 @@ paths:
                     $ref: "#/components/schemas/AuthResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
         "409":
           $ref: "#/components/responses/Conflict"
         "429":
@@ -107,6 +116,8 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -144,6 +155,8 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -194,6 +207,8 @@ paths:
                     $ref: "#/components/schemas/User"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -230,7 +245,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "`current_password` is incorrect."
+          description: |
+            `current_password` is incorrect (`FORBIDDEN`), or the user is
+            banned (`ACCOUNT_BANNED`).
           content:
             application/json:
               schema:
@@ -249,7 +266,9 @@ paths:
       tags: [users]
       operationId: deleteMe
       summary: Delete my account
-      description: Deletes the authenticated user.
+      description: |
+        Deletes the authenticated user. Allowed while banned (right to
+        erasure); a banned email address still cannot sign up again.
       responses:
         "204":
           description: Account deleted.
@@ -290,8 +309,220 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /reports:
+    post:
+      tags: [reports]
+      operationId: createReport
+      summary: Report content or a user
+      description: |
+        Reports a photo, an observation, a trail or a user to the moderators.
+        A user cannot report themselves or their own content, and can have
+        only one pending report per target. Rate limited to 20 requests per
+        minute per client IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReportRequest"
+      responses:
+        "201":
+          description: Report recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The user already has a pending report on this target.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: CONFLICT
+                  message: you already have a pending report on this target
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /moderation/reports:
+    get:
+      tags: [moderation]
+      operationId: listReports
+      summary: List reports
+      description: The moderation feed. Reports come newest first.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReportStatus"
+        - name: target_type
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReportTargetType"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: A page of reports.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ReportPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ModeratorRequired"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /moderation/users/{id}/ban:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [moderation]
+      operationId: banUser
+      summary: Ban a user
+      description: |
+        Bans the user until `expires_at`, or permanently when it is omitted,
+        on the ground of a report about the user or content they authored.
+        The report is marked as reviewed and every session of the user is
+        revoked. Only an admin can ban a moderator or an admin (otherwise
+        `403 FORBIDDEN`), and nobody can ban themselves.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BanRequest"
+      responses:
+        "201":
+          description: User banned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ban"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ModeratorRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The report was dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: CONFLICT
+                  message: report was dismissed
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [moderation]
+      operationId: getBan
+      summary: Get the active ban of a user
+      description: Returns the active ban that ends last.
+      responses:
+        "200":
+          description: Active ban.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Ban"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ModeratorRequired"
+        "404":
+          description: The user is not banned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: user is not banned
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [moderation]
+      operationId: liftBan
+      summary: Lift the ban of a user
+      description: Ends every active ban of the user.
+      responses:
+        "204":
+          description: Ban lifted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ModeratorRequired"
+        "404":
+          description: The user is not banned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: user is not banned
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -465,6 +696,116 @@ components:
         tokens:
           $ref: "#/components/schemas/Tokens"
 
+    ReportTargetType:
+      type: string
+      enum: [photo, observation, trail, user]
+
+    ReportStatus:
+      type: string
+      enum: [pending, reviewed, dismissed]
+
+    CreateReportRequest:
+      type: object
+      required: [target_type, target_id, reason]
+      properties:
+        target_type:
+          $ref: "#/components/schemas/ReportTargetType"
+        target_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    Report:
+      type: object
+      required: [id, reporter_id, target_type, target_id, reason, status, reviewed_by, reviewed_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reporter_id:
+          type: string
+          format: uuid
+        target_type:
+          $ref: "#/components/schemas/ReportTargetType"
+        target_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        reviewed_by:
+          type: [string, "null"]
+          format: uuid
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    ReportPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Report"
+        total:
+          type: integer
+          description: Number of reports matching the filters.
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    BanRequest:
+      type: object
+      required: [report_id, reason]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+          description: Report about the user, or content they authored, that justifies the ban.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: End of the ban, in the future. Omitted or null makes it permanent.
+
+    Ban:
+      type: object
+      required: [id, user_id, report_id, reason, banned_by, expires_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        report_id:
+          type: [string, "null"]
+          format: uuid
+        reason:
+          type: string
+        banned_by:
+          type: [string, "null"]
+          format: uuid
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null for a permanent ban.
+        created_at:
+          type: string
+          format: date-time
+
     ErrorCode:
       type: string
       enum:
@@ -474,6 +815,7 @@ components:
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
         - CONFLICT
+        - ACCOUNT_BANNED
         - RATE_LIMITED
         - INTERNAL_ERROR
 
@@ -521,6 +863,28 @@ components:
             error:
               code: NOT_FOUND
               message: user not found
+    AccountBanned:
+      description: The account or the email address is banned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: ACCOUNT_BANNED
+              message: account banned until 2026-12-31T00:00:00Z
+    ModeratorRequired:
+      description: |
+        The user is neither a moderator nor an admin (`FORBIDDEN`), or is
+        banned (`ACCOUNT_BANNED`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: FORBIDDEN
+              message: insufficient permissions
     Conflict:
       description: The email or the username is already taken.
       content:

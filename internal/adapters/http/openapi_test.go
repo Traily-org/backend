@@ -33,13 +33,19 @@ type openAPIDoc struct {
 	Components map[string]map[string]any `yaml:"components"`
 }
 
+// newSpecServer builds a server with every optional route group enabled, so
+// that the spec is checked against the full API.
 func newSpecServer(t *testing.T) *Server {
 	t.Helper()
 
+	deny := func(c *gin.Context) { c.AbortWithStatus(nethttp.StatusUnauthorized) }
 	srv, err := NewServer(Deps{
-		Users:        NewUserHandler(&fakeUserService{}),
-		Auth:         noopAuthRoutes{},
-		Authenticate: func(c *gin.Context) { c.AbortWithStatus(nethttp.StatusUnauthorized) },
+		Users:            NewUserHandler(&fakeUserService{}),
+		Auth:             noopAuthRoutes{},
+		Moderation:       NewModerationHandler(&fakeBanService{}),
+		Reports:          NewReportHandler(&fakeReportService{}),
+		Authenticate:     deny,
+		RequireModerator: deny,
 	})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
