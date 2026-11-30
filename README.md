@@ -104,11 +104,13 @@ fichier (10 Mo au plus). L'API enregistre une photo en attente et renvoie une UR
 présignée, valable 15 minutes, liée à ce type et à cette taille. Le client envoie le
 fichier directement au stockage avec cette URL et les en-têtes fournis, puis appelle
 `POST /api/v1/photos/{id}/confirm`. Les fichiers sont rangés sous
-`photos/<id utilisateur>/<id photo>.<extension>`.
+`photos/<id utilisateur>/<id photo>.<extension>` : la convention de nommage et ses raisons
+sont décrites dans [`docs/storage.md`](docs/storage.md).
 
 Les URLs présignées pointent vers `S3_PUBLIC_URL`, l'adresse du stockage vue par le
 client. Sur un téléphone physique, remplacer `localhost` par l'IP de la machine sur le
 réseau local.
+
 ### Documentation de l'API
 
 Les endpoints sont décrits en OpenAPI 3.1 dans
