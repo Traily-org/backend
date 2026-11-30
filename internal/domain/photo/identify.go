@@ -53,7 +53,7 @@ func (s *Service) Identify(ctx context.Context, p Photo) (*Identification, error
 	if err != nil {
 		return nil, fmt.Errorf("open photo file: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }() // read-only: a close error loses nothing
 
 	result, err := s.identifier.Identify(ctx, file, "")
 	if err != nil {

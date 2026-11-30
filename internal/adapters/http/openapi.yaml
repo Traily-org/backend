@@ -484,9 +484,10 @@ paths:
       operationId: confirmPhotoUpload
       summary: Confirm a photo upload
       description: |
-        Marks the photo as uploaded once its file is in the storage.
-        Idempotent: confirming again returns the photo unchanged. A photo of
-        another user is answered 404.
+        Marks the photo as uploaded once its file is in the storage, then
+        sends it to the species identification service (IA repository).
+        Idempotent: confirming again returns the photo unchanged and
+        identifies it again. A photo of another user is answered 404.
       parameters:
         - name: id
           in: path
@@ -496,7 +497,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Confirmed photo.
+          description: Confirmed photo, with its species identification.
           content:
             application/json:
               schema:
@@ -504,7 +505,7 @@ paths:
                 required: [data]
                 properties:
                   data:
-                    $ref: "#/components/schemas/Photo"
+                    $ref: "#/components/schemas/ConfirmedPhoto"
         "400":
           description: |
             Invalid identifier, or the stored file is not a supported image
@@ -1064,6 +1065,55 @@ components:
         created_at:
           type: string
           format: date-time
+
+    ConfirmedPhoto:
+      allOf:
+        - $ref: "#/components/schemas/Photo"
+        - type: object
+          required: [identification]
+          properties:
+            identification:
+              description: |
+                Answer of the species identification. Null when the
+                identification service is not configured or failed: the photo
+                stays confirmed either way.
+              oneOf:
+                - $ref: "#/components/schemas/Identification"
+                - type: "null"
+
+    Identification:
+      type: object
+      required: [species, common_name, confidence, abstained, abstain_reason, alternatives]
+      properties:
+        species:
+          type: [string, "null"]
+          description: Scientific name. Null when the AI abstains, it never guesses.
+          example: Bellis perennis
+        common_name:
+          type: [string, "null"]
+          example: Pâquerette vivace
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        abstained:
+          type: boolean
+        abstain_reason:
+          type: [string, "null"]
+          description: Why the AI abstained, null otherwise.
+        alternatives:
+          type: array
+          description: Best candidates, most likely first. Kept when the AI abstains.
+          items:
+            type: object
+            required: [species, common_name, score]
+            properties:
+              species:
+                type: string
+              common_name:
+                type: [string, "null"]
+              score:
+                type: number
 
     PhotoUpload:
       type: object

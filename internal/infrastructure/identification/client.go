@@ -73,7 +73,7 @@ func (c *Client) Identify(ctx context.Context, file io.Reader, trailID string) (
 	if err != nil {
 		return photo.Identification{}, fmt.Errorf("call identify: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // body fully read or abandoned: nothing to recover
 	if resp.StatusCode != http.StatusOK {
 		return photo.Identification{}, fmt.Errorf("identify returned %s", resp.Status)
 	}

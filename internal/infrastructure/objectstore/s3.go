@@ -119,10 +119,6 @@ func (s *Store) Stat(ctx context.Context, key string) (photo.Object, error) {
 // photo.ErrObjectNotFound. The caller closes it.
 func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
-// Delete removes the object stored under key. S3 answers a delete of a
-// missing key with success, so deleting twice is not an error.
-func (s *Store) Delete(ctx context.Context, key string) error {
-	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 	})
@@ -154,6 +150,17 @@ func (s *Store) AllowBrowserUploads(ctx context.Context, origins []string) error
 		return fmt.Errorf("put bucket cors: %w", err)
 	}
 
+	return nil
+}
+
+// Delete removes the object stored under key. S3 answers a delete of a
+// missing key with success, so deleting twice is not an error.
+func (s *Store) Delete(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
 		return fmt.Errorf("delete %s: %w", key, err)
 	}
 	return nil
