@@ -29,6 +29,8 @@ tags:
     description: |
       Photo upload. Files go straight to the object storage through a
       presigned URL, never through the API.
+  - name: species
+    description: The species reference, read-only.
   - name: reports
     description: Reporting inappropriate content or users.
   - name: moderation
@@ -536,6 +538,92 @@ paths:
                 error:
                   code: CONFLICT
                   message: photo has not been uploaded yet
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /species:
+    get:
+      tags: [species]
+      operationId: listSpecies
+      summary: List species
+      description: |
+        Species sorted by common name, optionally filtered by category and by
+        a query matching their common or scientific name (case-insensitive,
+        `%` and `_` are taken literally).
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/SpeciesCategory"
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: A page of species.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SpeciesPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /species/{id}:
+    get:
+      tags: [species]
+      operationId: getSpecies
+      summary: Get a species
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The species.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Species"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1142,6 +1230,108 @@ components:
             expires_at:
               type: string
               format: date-time
+
+    SpeciesCategory:
+      type: string
+      enum: [flora, fauna, insect]
+
+    Taxonomy:
+      type: object
+      description: Classification of a species. Unknown ranks are null.
+      required: [kingdom, phylum, class, order, family, genus]
+      properties:
+        kingdom:
+          type: [string, "null"]
+        phylum:
+          type: [string, "null"]
+        class:
+          type: [string, "null"]
+        order:
+          type: [string, "null"]
+        family:
+          type: [string, "null"]
+        genus:
+          type: [string, "null"]
+
+    Species:
+      type: object
+      required:
+        - id
+        - scientific_name
+        - common_name
+        - category
+        - taxonomy
+        - description
+        - ethical_advice
+        - protection_level
+        - rarity
+        - observation_months
+        - image_url
+        - gbif_taxon_key
+        - inpn_cd_nom
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        scientific_name:
+          type: string
+        common_name:
+          type: string
+        category:
+          $ref: "#/components/schemas/SpeciesCategory"
+        taxonomy:
+          $ref: "#/components/schemas/Taxonomy"
+        description:
+          type: [string, "null"]
+        ethical_advice:
+          type: [string, "null"]
+          description: How to observe the species without harming it.
+        protection_level:
+          type: string
+          enum: [none, concern, vulnerable, endangered, strictly_protected]
+        rarity:
+          type: string
+          enum: [common, uncommon, rare, legendary]
+        observation_months:
+          type: array
+          description: Months (1 to 12) the species can be observed in. Empty when unknown.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 12
+        image_url:
+          type: [string, "null"]
+          format: uri
+        gbif_taxon_key:
+          type: [integer, "null"]
+          description: Taxon key of the species in GBIF.
+        inpn_cd_nom:
+          type: [integer, "null"]
+          description: CD_NOM of the species in TAXREF (INPN).
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SpeciesPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Species"
+        total:
+          type: integer
+          description: Number of species matching the filters.
+        limit:
+          type: integer
+        offset:
+          type: integer
 
     ReportTargetType:
       type: string
