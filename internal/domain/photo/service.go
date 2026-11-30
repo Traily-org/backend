@@ -9,8 +9,9 @@ import (
 
 // Service handles the upload of photos.
 type Service struct {
-	repo    Repository
-	storage Storage
+	repo       Repository
+	storage    Storage
+	identifier Identifier
 }
 
 // NewService returns a Service storing photos in repo and their files in

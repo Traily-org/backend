@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	nethttp "net/http"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/traily-org/server/internal/domain/photo"
 )
@@ -111,4 +113,42 @@ func (s *Store) Stat(ctx context.Context, key string) (photo.Object, error) {
 		SizeBytes:   aws.ToInt64(out.ContentLength),
 		ContentType: aws.ToString(out.ContentType),
 	}, nil
+}
+
+// Open returns the content of the object stored under key, or
+// photo.ErrObjectNotFound. The caller closes it.
+func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		var respErr *awshttp.ResponseError
+		if errors.As(err, &respErr) && respErr.HTTPStatusCode() == nethttp.StatusNotFound {
+			return nil, photo.ErrObjectNotFound
+		}
+		return nil, fmt.Errorf("open %s: %w", key, err)
+	}
+
+	return out.Body, nil
+}
+
+// AllowBrowserUploads lets the given browser origins send files with the
+// presigned URLs (web build of the app, in development). It replaces the
+// bucket CORS rules, so calling it at every start is harmless.
+func (s *Store) AllowBrowserUploads(ctx context.Context, origins []string) error {
+	_, err := s.client.PutBucketCors(ctx, &s3.PutBucketCorsInput{
+		Bucket: aws.String(s.bucket),
+		CORSConfiguration: &types.CORSConfiguration{CORSRules: []types.CORSRule{{
+			AllowedOrigins: origins,
+			AllowedMethods: []string{nethttp.MethodPut},
+			AllowedHeaders: []string{"*"},
+			MaxAgeSeconds:  aws.Int32(600),
+		}}},
+	})
+	if err != nil {
+		return fmt.Errorf("put bucket cors: %w", err)
+	}
+
+	return nil
 }

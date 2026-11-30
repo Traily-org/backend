@@ -3,7 +3,9 @@ package photo
 import (
 	"context"
 	"errors"
+	"io"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,6 +80,13 @@ func (f *fakeStorage) Stat(_ context.Context, key string) (Object, error) {
 		return Object{}, ErrObjectNotFound
 	}
 	return obj, nil
+}
+
+func (f *fakeStorage) Open(_ context.Context, key string) (io.ReadCloser, error) {
+	if _, ok := f.objects[key]; !ok {
+		return nil, ErrObjectNotFound
+	}
+	return io.NopCloser(strings.NewReader("bytes of " + key)), nil
 }
 
 var keyPattern = regexp.MustCompile(`^photos/user-1/[0-9a-f-]{36}\.jpg$`)

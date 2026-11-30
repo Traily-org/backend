@@ -5,6 +5,7 @@ import (
 	nethttp "net/http"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
 
 	"github.com/traily-org/server/internal/adapters/http/middleware"
@@ -16,6 +17,7 @@ import (
 type photoService interface {
 	RequestUpload(ctx context.Context, req photo.UploadRequest) (photo.Photo, photo.Upload, error)
 	Confirm(ctx context.Context, userID, id string) (photo.Photo, error)
+	Identify(ctx context.Context, p photo.Photo) (*photo.Identification, error)
 }
 
 // PhotoHandler serves the /photos endpoints.
@@ -61,7 +63,10 @@ func (h *PhotoHandler) RequestUpload(c *gin.Context) {
 }
 
 // Confirm handles POST /photos/:id/confirm, sent by the client once the file
-// is uploaded. Only the owner of the photo can confirm it.
+// is uploaded. Only the owner of the photo can confirm it. The answer also
+// holds the species identification, null when the AI is off or failed: the
+// photo stays confirmed either way. Confirming again identifies it again, so
+// a retried confirmation still gets the answer.
 func (h *PhotoHandler) Confirm(c *gin.Context) {
 	userID, ok := middleware.UserID(c)
 	if !ok {
@@ -75,7 +80,12 @@ func (h *PhotoHandler) Confirm(c *gin.Context) {
 		return
 	}
 
-	response.JSON(c, nethttp.StatusOK, newPhotoResponse(p))
+	identification, err := h.service.Identify(c.Request.Context(), p)
+	if err != nil {
+		log.Warn("species identification unavailable", "photo_id", p.ID, "err", err)
+	}
+
+	response.JSON(c, nethttp.StatusOK, newConfirmResponse(p, identification))
 }
 
 // requestUploadRequest is the payload of POST /photos. The content type and
@@ -102,6 +112,50 @@ func newPhotoResponse(p photo.Photo) photoResponse {
 		ConfirmedAt: utcPtr(p.ConfirmedAt),
 		CreatedAt:   p.CreatedAt.UTC(),
 	}
+}
+
+// confirmResponse is the response of POST /photos/:id/confirm: the photo and
+// its species identification.
+type confirmResponse struct {
+	photoResponse
+	Identification *identificationResponse `json:"identification"`
+}
+
+// identificationResponse is the AI answer. Species is null when the AI
+// abstains; the app then shows alternatives[0] as a suggestion.
+type identificationResponse struct {
+	Species       *string               `json:"species"`
+	CommonName    *string               `json:"common_name"`
+	Confidence    float64               `json:"confidence"`
+	Abstained     bool                  `json:"abstained"`
+	AbstainReason *string               `json:"abstain_reason"`
+	Alternatives  []alternativeResponse `json:"alternatives"`
+}
+
+type alternativeResponse struct {
+	Species    string  `json:"species"`
+	CommonName *string `json:"common_name"`
+	Score      float64 `json:"score"`
+}
+
+func newConfirmResponse(p photo.Photo, id *photo.Identification) confirmResponse {
+	resp := confirmResponse{photoResponse: newPhotoResponse(p)}
+	if id == nil {
+		return resp
+	}
+	alternatives := make([]alternativeResponse, 0, len(id.Alternatives))
+	for _, a := range id.Alternatives {
+		alternatives = append(alternatives, alternativeResponse{Species: a.Species, CommonName: a.CommonName, Score: a.Score})
+	}
+	resp.Identification = &identificationResponse{
+		Species:       id.Species,
+		CommonName:    id.CommonName,
+		Confidence:    id.Confidence,
+		Abstained:     id.Abstained,
+		AbstainReason: id.AbstainReason,
+		Alternatives:  alternatives,
+	}
+	return resp
 }
 
 // uploadResponse tells the client how to upload the file: a request with

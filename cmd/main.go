@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/log"
+	"github.com/gin-gonic/gin"
 
 	"github.com/traily-org/server/internal/adapters/http"
 	"github.com/traily-org/server/internal/adapters/http/middleware"
@@ -15,6 +16,7 @@ import (
 	"github.com/traily-org/server/internal/domain/report"
 	"github.com/traily-org/server/internal/domain/trail"
 	"github.com/traily-org/server/internal/domain/user"
+	"github.com/traily-org/server/internal/infrastructure/identification"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
 	"github.com/traily-org/server/migrations"
@@ -65,14 +67,28 @@ func main() {
 	authService.SetBanChecker(banService)
 
 	reportService := report.NewService(postgres.NewReportRepository(pool))
-	photoService := photo.NewService(postgres.NewPhotoRepository(pool), objectstore.New(objectstore.Config{
+	store := objectstore.New(objectstore.Config{
 		Endpoint:       cfg.Storage.Endpoint,
 		PublicEndpoint: cfg.Storage.PublicURL,
 		Region:         cfg.Storage.Region,
 		Bucket:         cfg.Storage.Bucket,
 		AccessKey:      cfg.Storage.AccessKey,
 		SecretKey:      cfg.Storage.SecretKey,
-	}))
+	})
+	photoService := photo.NewService(postgres.NewPhotoRepository(pool), store)
+	if cfg.IdentifyURL != "" {
+		photoService.SetIdentifier(identification.New(cfg.IdentifyURL))
+	} else {
+		log.Warn("IA_IDENTIFY_URL is not set: photos will not be identified")
+	}
+
+	var cors gin.HandlerFunc
+	if len(cfg.CORSAllowedOrigins) > 0 {
+		cors = middleware.CORS(cfg.CORSAllowedOrigins)
+		if err := store.AllowBrowserUploads(ctx, cfg.CORSAllowedOrigins); err != nil {
+			log.Warn("browser uploads not allowed on the bucket", "err", err)
+		}
+	}
 	trailService := trail.NewService(postgres.NewTrailRepository(pool))
 
 	server, err := http.NewServer(http.Deps{
@@ -89,6 +105,7 @@ func main() {
 		AuthRateLimit:    middleware.RateLimit(authRateLimitRequests, rateLimitWindow),
 		SessionRateLimit: middleware.RateLimit(sessionRateLimitRequests, rateLimitWindow),
 		TrustedProxies:   cfg.TrustedProxies,
+		CORS:             cors,
 	})
 	if err != nil {
 		log.Fatalf("failed to build server: %v", err)

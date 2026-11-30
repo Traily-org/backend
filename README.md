@@ -109,6 +109,13 @@ fichier directement au stockage avec cette URL et les en-têtes fournis, puis ap
 Les URLs présignées pointent vers `S3_PUBLIC_URL`, l'adresse du stockage vue par le
 client. Sur un téléphone physique, remplacer `localhost` par l'IP de la machine sur le
 réseau local.
+
+À la confirmation, l'API envoie la photo au service d'identification d'espèces (dépôt
+IA, `IA_IDENTIFY_URL`) et renvoie sa réponse dans le champ `identification`. Le champ
+vaut `null` si l'IA n'est pas configurée ou ne répond pas : la photo reste confirmée.
+Pour la version web de l'app, lister son origine dans `CORS_ALLOWED_ORIGINS` (API et
+envoi vers le stockage).
+
 ### Documentation de l'API
 
 Les endpoints sont décrits en OpenAPI 3.1 dans

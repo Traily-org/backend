@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	nethttp "net/http"
 	"testing"
 	"time"
@@ -91,6 +92,14 @@ func TestStore_PresignedUploadThenStat(t *testing.T) {
 	if obj.SizeBytes != int64(len(body)) || obj.ContentType != "image/jpeg" {
 		t.Fatalf("Stat() = %+v, want %d bytes of image/jpeg", obj, len(body))
 	}
+	file, err := store.Open(ctx, key)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer file.Close()
+	if got, _ := io.ReadAll(file); string(got) != string(body) {
+		t.Fatalf("Open() content = %q, want the uploaded file", got)
+	}
 }
 
 func TestStore_PresignedUploadRejectsAnotherRequest(t *testing.T) {
@@ -146,5 +155,13 @@ func TestStore_Stat_NotFound(t *testing.T) {
 
 	if _, err := store.Stat(context.Background(), newKey()); !errors.Is(err, photo.ErrObjectNotFound) {
 		t.Fatalf("Stat() error = %v, want %v", err, photo.ErrObjectNotFound)
+	}
+}
+
+func TestStore_Open_NotFound(t *testing.T) {
+	store := newStore(t)
+
+	if _, err := store.Open(context.Background(), newKey()); !errors.Is(err, photo.ErrObjectNotFound) {
+		t.Fatalf("Open() error = %v, want %v", err, photo.ErrObjectNotFound)
 	}
 }

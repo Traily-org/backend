@@ -97,6 +97,9 @@ type Deps struct {
 	// trusted to find the client IP. Empty means none: the client IP is the
 	// direct peer, so clients cannot spoof it to bypass the rate limit.
 	TrustedProxies []string
+	// CORS answers browser origins (web build in development). Nil means no
+	// CORS headers.
+	CORS gin.HandlerFunc
 }
 
 // Server is the HTTP server of the API.
@@ -126,7 +129,7 @@ func NewServer(deps Deps) (*Server, error) {
 		return nil, fmt.Errorf("set trusted proxies: %w", err)
 	}
 	router.HandleMethodNotAllowed = true
-	router.Use(gin.Logger(), recovery())
+	router.Use(gin.Logger(), recovery(), orNext(deps.CORS))
 	router.NoRoute(func(c *gin.Context) {
 		response.Error(c, apperror.NotFound("route not found"))
 	})

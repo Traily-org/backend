@@ -2,6 +2,7 @@ package photo
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -24,4 +25,7 @@ type Storage interface {
 	// Stat describes the object stored under key, or returns
 	// ErrObjectNotFound.
 	Stat(ctx context.Context, key string) (Object, error)
+	// Open returns the content of the object stored under key. The caller
+	// closes it.
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
 }
