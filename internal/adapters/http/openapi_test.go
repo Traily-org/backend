@@ -44,6 +44,7 @@ func newSpecServer(t *testing.T) *Server {
 		Auth:             noopAuthRoutes{},
 		Moderation:       NewModerationHandler(&fakeBanService{}),
 		Reports:          NewReportHandler(&fakeReportService{}),
+		Photos:           NewPhotoHandler(&fakePhotoService{}),
 		Trails:           NewTrailHandler(&fakeTrailService{}),
 		Authenticate:     deny,
 		RequireModerator: deny,
