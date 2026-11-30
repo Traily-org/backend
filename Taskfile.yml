@@ -30,10 +30,20 @@ tasks:
     cmds:
       - go run ./cmd/migrate
 
+  migrate:down:
+    desc: revert the last applied DB migration (from 032 on, migrations are reversible)
+    cmds:
+      - go run ./cmd/migrate down
+
   docker:migrate:
     desc: run pending DB migrations manually inside the dev container
     cmds:
       - docker compose exec api go run ./cmd/migrate
+
+  docker:migrate:down:
+    desc: revert the last applied DB migration inside the dev container
+    cmds:
+      - docker compose exec api go run ./cmd/migrate down
 
   seed:
     desc: fill the dev database with sample accounts, content and reports (idempotent)
