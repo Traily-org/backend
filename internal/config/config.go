@@ -19,9 +19,10 @@ const (
 
 // Config is the application configuration, read from the environment.
 type Config struct {
-	Port string
-	DB   DBConfig
-	Auth AuthConfig
+	Port    string
+	DB      DBConfig
+	Auth    AuthConfig
+	Storage StorageConfig
 	// TrustedProxies is the comma-separated TRUSTED_PROXIES list of proxy
 	// IPs or CIDRs allowed to set X-Forwarded-For. Empty trusts none.
 	TrustedProxies []string
@@ -60,6 +61,7 @@ func Load() Config {
 		Port:           port,
 		DB:             loadDBConfig(),
 		Auth:           loadAuthConfig(),
+		Storage:        loadStorageConfig(),
 		TrustedProxies: splitList(os.Getenv("TRUSTED_PROXIES")),
 	}
 }
@@ -115,6 +117,60 @@ func (c AuthConfig) Validate() error {
 	}
 	if c.RefreshTTL <= c.AccessTTL {
 		errs = append(errs, errors.New("JWT_REFRESH_TTL must be longer than JWT_ACCESS_TTL"))
+	}
+	return errors.Join(errs...)
+}
+
+// StorageConfig holds the settings of the S3-compatible object storage.
+type StorageConfig struct {
+	// Endpoint is the URL the API reaches the storage at, built from
+	// S3_ENDPOINT (host:port) and S3_USE_SSL.
+	Endpoint string
+	// PublicURL is the URL clients reach the storage at (S3_PUBLIC_URL).
+	// Presigned upload URLs point to it. It defaults to Endpoint.
+	PublicURL string
+	Region    string
+	Bucket    string
+	AccessKey string
+	SecretKey string
+}
+
+func loadStorageConfig() StorageConfig {
+	cfg := StorageConfig{
+		PublicURL: os.Getenv("S3_PUBLIC_URL"),
+		Region:    os.Getenv("S3_REGION"),
+		Bucket:    os.Getenv("S3_BUCKET"),
+		AccessKey: os.Getenv("S3_ACCESS_KEY"),
+		SecretKey: os.Getenv("S3_SECRET_KEY"),
+	}
+	if host := os.Getenv("S3_ENDPOINT"); host != "" {
+		scheme := "http"
+		if os.Getenv("S3_USE_SSL") == "true" {
+			scheme = "https"
+		}
+		cfg.Endpoint = scheme + "://" + host
+	}
+	if cfg.PublicURL == "" {
+		cfg.PublicURL = cfg.Endpoint
+	}
+	return cfg
+}
+
+// Validate reports a storage configuration that the API must not start with.
+func (c StorageConfig) Validate() error {
+	required := []struct{ name, value string }{
+		{"S3_ENDPOINT", c.Endpoint},
+		{"S3_REGION", c.Region},
+		{"S3_BUCKET", c.Bucket},
+		{"S3_ACCESS_KEY", c.AccessKey},
+		{"S3_SECRET_KEY", c.SecretKey},
+	}
+
+	var errs []error
+	for _, v := range required {
+		if v.value == "" {
+			errs = append(errs, fmt.Errorf("%s is required", v.name))
+		}
 	}
 	return errors.Join(errs...)
 }

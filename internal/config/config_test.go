@@ -74,3 +74,65 @@ func TestLoad_NoTrustedProxies_ReturnsEmpty(t *testing.T) {
 		t.Fatalf("TrustedProxies = %q, want empty", got)
 	}
 }
+
+func setStorageEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("S3_ENDPOINT", "garage:3900")
+	t.Setenv("S3_USE_SSL", "false")
+	t.Setenv("S3_PUBLIC_URL", "")
+	t.Setenv("S3_REGION", "garage")
+	t.Setenv("S3_BUCKET", "traily")
+	t.Setenv("S3_ACCESS_KEY", "GK0123456789abcdef01234567")
+	t.Setenv("S3_SECRET_KEY", "secret")
+}
+
+func TestLoad_Storage_BuildsEndpointAndDefaultsPublicURL(t *testing.T) {
+	setStorageEnv(t)
+
+	cfg := Load().Storage
+
+	if cfg.Endpoint != "http://garage:3900" {
+		t.Errorf("Endpoint = %q, want http://garage:3900", cfg.Endpoint)
+	}
+	if cfg.PublicURL != cfg.Endpoint {
+		t.Errorf("PublicURL = %q, want it to default to the endpoint", cfg.PublicURL)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("Validate() error = %v", err)
+	}
+}
+
+func TestLoad_Storage_SSLAndPublicURL(t *testing.T) {
+	setStorageEnv(t)
+	t.Setenv("S3_USE_SSL", "true")
+	t.Setenv("S3_PUBLIC_URL", "https://storage.traily.app")
+
+	cfg := Load().Storage
+
+	if cfg.Endpoint != "https://garage:3900" {
+		t.Errorf("Endpoint = %q, want https://garage:3900", cfg.Endpoint)
+	}
+	if cfg.PublicURL != "https://storage.traily.app" {
+		t.Errorf("PublicURL = %q, want the configured one", cfg.PublicURL)
+	}
+}
+
+func TestStorageConfigValidate_MissingValues_NamesThem(t *testing.T) {
+	setStorageEnv(t)
+	t.Setenv("S3_ENDPOINT", "")
+	t.Setenv("S3_SECRET_KEY", "")
+
+	err := Load().Storage.Validate()
+
+	if err == nil {
+		t.Fatal("Validate() = nil, want an error")
+	}
+	for _, name := range []string{"S3_ENDPOINT", "S3_SECRET_KEY"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q does not name %s", err, name)
+		}
+	}
+	if strings.Contains(err.Error(), "S3_BUCKET") {
+		t.Errorf("error %q names a set variable", err)
+	}
+}

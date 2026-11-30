@@ -50,6 +50,12 @@ type ReportRoutes interface {
 	List(c *gin.Context)
 }
 
+// PhotoRoutes are the /photos endpoints.
+type PhotoRoutes interface {
+	RequestUpload(c *gin.Context)
+	Confirm(c *gin.Context)
+}
+
 // TrailRoutes are the /trails endpoints.
 type TrailRoutes interface {
 	Get(c *gin.Context)
@@ -66,6 +72,8 @@ type Deps struct {
 	// Reports serves POST /reports and GET /moderation/reports. Nil leaves
 	// those routes out.
 	Reports ReportRoutes
+	// Photos serves /photos. Nil leaves those routes out.
+	Photos PhotoRoutes
 	// Trails serves /trails. Nil leaves those routes out.
 	Trails TrailRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
@@ -105,6 +113,9 @@ func NewServer(deps Deps) (*Server, error) {
 		// Fail closed: the moderation and report routes must never be served
 		// unguarded.
 		return nil, errors.New("moderation and report routes need Authenticate and RequireModerator")
+	}
+	if deps.Photos != nil && deps.Authenticate == nil {
+		return nil, errors.New("photo routes need Authenticate")
 	}
 	if deps.Trails != nil && deps.Authenticate == nil {
 		return nil, errors.New("trail routes need Authenticate")
@@ -164,6 +175,12 @@ func (s *Server) registerRoutes() {
 	activeUsers.GET("/me", d.Users.GetMe)
 	activeUsers.PUT("/me", d.Users.UpdateMe)
 	activeUsers.GET("/:id", d.Users.Get)
+
+	if d.Photos != nil {
+		photos := v1.Group("/photos", d.Authenticate, orNext(d.RejectBanned))
+		photos.POST("", d.Photos.RequestUpload)
+		photos.POST("/:id/confirm", d.Photos.Confirm)
+	}
 
 	if d.Trails != nil {
 		trails := v1.Group("/trails", d.Authenticate, orNext(d.RejectBanned))

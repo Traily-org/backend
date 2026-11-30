@@ -18,6 +18,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
 
   db:
     container_name: traily_db_dev
