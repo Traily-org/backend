@@ -112,3 +112,43 @@ func (s *Store) Stat(ctx context.Context, key string) (photo.Object, error) {
 		ContentType: aws.ToString(out.ContentType),
 	}, nil
 }
+
+// Delete removes the object stored under key. S3 answers a delete of a
+// missing key with success, so deleting twice is not an error.
+func (s *Store) Delete(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return fmt.Errorf("delete %s: %w", key, err)
+	}
+	return nil
+}
+
+// WalkObjects calls fn with the objects whose key starts with prefix, one
+// page (up to 1,000 objects) at a time, and stops at the first error fn
+// returns.
+func (s *Store) WalkObjects(ctx context.Context, prefix string, fn func(objects []photo.StoredObject) error) error {
+	pages := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{
+		Bucket: aws.String(s.bucket),
+		Prefix: aws.String(prefix),
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return fmt.Errorf("list %s: %w", prefix, err)
+		}
+		if len(page.Contents) == 0 {
+			continue
+		}
+		objects := make([]photo.StoredObject, len(page.Contents))
+		for i, obj := range page.Contents {
+			objects[i] = photo.StoredObject{Key: aws.ToString(obj.Key), LastModified: aws.ToTime(obj.LastModified)}
+		}
+		if err := fn(objects); err != nil {
+			return err
+		}
+	}
+	return nil
+}

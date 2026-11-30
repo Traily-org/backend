@@ -166,6 +166,34 @@ La commande est idempotente (on peut la relancer) et refuse de tourner si
 - `GET /api/v1/moderation/reports` : liste pour le dashboard (modérateur ou admin),
   filtres `status`, `target_type`, pagination `limit`/`offset`.
 
+### Rétention et sauvegarde des photos
+
+**Rétention.** L'API applique la politique de rétention toutes les
+`PHOTO_RETENTION_INTERVAL` (1 h par défaut) :
+
+- une photo jamais confirmée est supprimée 24 h après sa création, avec son fichier s'il a
+  été envoyé ;
+- un fichier qu'aucune photo ne référence plus est supprimé une fois resté 24 h sans
+  modification. C'est le cas des fichiers d'un compte supprimé, dont les lignes `photos`
+  partent en cascade. Ce délai protège les fichiers tout juste écrits, par exemple pendant
+  une restauration ;
+- une photo confirmée est gardée tant que sa ligne existe.
+
+**Sauvegarde.** `task docker:backup` sauvegarde la base (`pg_dump`) puis le bucket dans
+`backups/<date UTC>/` (`db.dump` et `objects/`, ignorés par git). On peut lui passer un
+autre dossier : `task docker:backup -- /chemin/vers/dossier`. La base passe en premier : un
+fichier envoyé pendant la sauvegarde n'est au pire qu'un orphelin, supprimé ensuite par la
+rétention.
+
+**Restauration.** `task docker:restore -- backups/<date UTC>` remplace la base et le bucket
+par la sauvegarde : tout ce qui a été écrit depuis est perdu. La tâche demande une
+confirmation. L'API est arrêtée pendant la restauration, puis relancée si elle tournait.
+
+**Vérifier la procédure.** `task docker:backup:test` écrit un marqueur (une ligne dans une
+table dédiée et un objet sous `backup-check/`), sauvegarde, efface le marqueur, restaure et
+vérifie qu'il est revenu à l'identique. Elle restaure la stack de dev à son état de
+quelques secondes plus tôt : à ne lancer que sur une stack de dev.
+
 ### Sans Docker
 
 ```sh

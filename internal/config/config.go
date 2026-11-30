@@ -11,6 +11,9 @@ import (
 // minSecretLength is the minimum length, in bytes, of the JWT secrets.
 const minSecretLength = 32
 
+// defaultRetentionInterval is how often the photo retention policy runs.
+const defaultRetentionInterval = time.Hour
+
 // Default token lifetimes, as specified in the architecture doc.
 const (
 	defaultAccessTTL  = 15 * time.Minute
@@ -133,15 +136,19 @@ type StorageConfig struct {
 	Bucket    string
 	AccessKey string
 	SecretKey string
+	// RetentionInterval is how often the photo retention policy runs
+	// (PHOTO_RETENTION_INTERVAL, default 1h).
+	RetentionInterval time.Duration
 }
 
 func loadStorageConfig() StorageConfig {
 	cfg := StorageConfig{
-		PublicURL: os.Getenv("S3_PUBLIC_URL"),
-		Region:    os.Getenv("S3_REGION"),
-		Bucket:    os.Getenv("S3_BUCKET"),
-		AccessKey: os.Getenv("S3_ACCESS_KEY"),
-		SecretKey: os.Getenv("S3_SECRET_KEY"),
+		RetentionInterval: durationEnv("PHOTO_RETENTION_INTERVAL", defaultRetentionInterval),
+		PublicURL:         os.Getenv("S3_PUBLIC_URL"),
+		Region:            os.Getenv("S3_REGION"),
+		Bucket:            os.Getenv("S3_BUCKET"),
+		AccessKey:         os.Getenv("S3_ACCESS_KEY"),
+		SecretKey:         os.Getenv("S3_SECRET_KEY"),
 	}
 	if host := os.Getenv("S3_ENDPOINT"); host != "" {
 		scheme := "http"
@@ -171,6 +178,9 @@ func (c StorageConfig) Validate() error {
 		if v.value == "" {
 			errs = append(errs, fmt.Errorf("%s is required", v.name))
 		}
+	}
+	if c.RetentionInterval <= 0 {
+		errs = append(errs, errors.New("PHOTO_RETENTION_INTERVAL must be a positive duration"))
 	}
 	return errors.Join(errs...)
 }
