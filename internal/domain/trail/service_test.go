@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
+	"time"
 )
 
 // fakeRepository records the trails it receives and echoes them back.
@@ -17,6 +19,27 @@ type fakeRepository struct {
 	// found is what GetByID returns. It defaults to a published trail.
 	found *Trail
 	err   error
+	// usablePhotos are the photo IDs PhotoUsable accepts.
+	usablePhotos map[string]bool
+	waypoints    []Waypoint
+	added        *WaypointInput
+}
+
+func (f *fakeRepository) PhotoUsable(_ context.Context, photoID, _ string) (bool, error) {
+	return f.usablePhotos[photoID], nil
+}
+
+func (f *fakeRepository) ListWaypoints(context.Context, string) ([]Waypoint, error) {
+	return f.waypoints, nil
+}
+
+func (f *fakeRepository) AddWaypoint(_ context.Context, trailID string, in WaypointInput) (Waypoint, error) {
+	f.added = &in
+	w := Waypoint{ID: "w-1", TrailID: trailID, Label: in.Label, Location: in.Location}
+	if in.PhotoID != nil {
+		w.Photo = &Photo{ID: *in.PhotoID, StorageKey: "photos/u/" + *in.PhotoID + ".jpg"}
+	}
+	return w, nil
 }
 
 func (f *fakeRepository) GetByID(_ context.Context, _ string) (Trail, error) {
@@ -249,6 +272,153 @@ func TestService_Get_Unpublished(t *testing.T) {
 
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Get() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// fakeSigner signs a key into a fake URL.
+type fakeSigner struct{ err error }
+
+func (f fakeSigner) PresignDownload(_ context.Context, key string, ttl time.Duration) (string, time.Time, error) {
+	if f.err != nil {
+		return "", time.Time{}, f.err
+	}
+	return "https://storage.test/" + key + "?ttl=" + ttl.String(), time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC), nil
+}
+
+func TestService_Create_LocationAndCover(t *testing.T) {
+	repo := &fakeRepository{usablePhotos: map[string]bool{"cover": true}}
+	svc := NewService(repo)
+	in := validTrail()
+	location := "  Semnoz "
+	in.Location = &location
+	in.Cover = &Photo{ID: "cover"}
+
+	if _, err := svc.Create(context.Background(), in); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if repo.created.Location == nil || *repo.created.Location != "Semnoz" {
+		t.Fatalf("location = %v, want it trimmed", repo.created.Location)
+	}
+
+	blank := "   "
+	in.Location = &blank
+	if _, err := svc.Create(context.Background(), in); err != nil || repo.created.Location != nil {
+		t.Fatalf("blank location = %v (err %v), want nil", repo.created.Location, err)
+	}
+}
+
+func TestService_Create_RejectsAnUnusableCoverOrALongLocation(t *testing.T) {
+	repo := &fakeRepository{usablePhotos: map[string]bool{}}
+	in := validTrail()
+	in.Cover = &Photo{ID: "someone-elses"}
+
+	if _, err := NewService(repo).Create(context.Background(), in); !errors.Is(err, ErrPhotoNotUsable) {
+		t.Fatalf("Create(cover) error = %v, want %v", err, ErrPhotoNotUsable)
+	}
+
+	long := strings.Repeat("é", MaxLocationLength+1)
+	in = validTrail()
+	in.Location = &long
+	if _, err := NewService(repo).Create(context.Background(), in); !errors.Is(err, ErrLocationTooLong) {
+		t.Fatalf("Create(location) error = %v, want %v", err, ErrLocationTooLong)
+	}
+	if repo.createCalls != 0 {
+		t.Fatal("an invalid trail must not reach the repository")
+	}
+}
+
+func TestService_Get_SignsTheCover(t *testing.T) {
+	repo := &fakeRepository{found: &Trail{ID: "t", IsPublished: true, Cover: &Photo{ID: "c", StorageKey: "photos/u/c.jpg"}}}
+	svc := NewService(repo)
+	svc.SetPhotoSigner(fakeSigner{})
+
+	got, err := svc.Get(context.Background(), "viewer", "t")
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if got.Cover.URL != "https://storage.test/photos/u/c.jpg?ttl=1h0m0s" || got.Cover.URLExpiresAt.IsZero() {
+		t.Fatalf("cover = %+v, want a URL valid PhotoURLTTL", got.Cover)
+	}
+
+	svc.SetPhotoSigner(fakeSigner{err: errors.New("storage down")})
+	if _, err := svc.Get(context.Background(), "viewer", "t"); err == nil {
+		t.Fatal("Get() must fail when the cover cannot be signed")
+	}
+}
+
+func TestService_Waypoints_FollowTheTrailVisibility(t *testing.T) {
+	owner := "user-1"
+	draft := Trail{ID: "draft", UserID: &owner}
+	repo := &fakeRepository{found: &draft, waypoints: []Waypoint{{ID: "w", Photo: &Photo{StorageKey: "photos/u/p.jpg"}}}}
+	svc := NewService(repo)
+	svc.SetPhotoSigner(fakeSigner{})
+
+	if _, err := svc.Waypoints(context.Background(), "user-2", "draft"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Waypoints(other user) error = %v, want %v", err, ErrNotFound)
+	}
+	got, err := svc.Waypoints(context.Background(), "user-1", "draft")
+	if err != nil || len(got) != 1 || got[0].Photo.URL == "" {
+		t.Fatalf("Waypoints(owner) = %+v, %v, want the signed waypoint", got, err)
+	}
+}
+
+func TestService_AddWaypoint(t *testing.T) {
+	owner := "user-1"
+	repo := &fakeRepository{
+		found:        &Trail{ID: "t", UserID: &owner, IsPublished: true},
+		usablePhotos: map[string]bool{"p": true},
+	}
+	svc := NewService(repo)
+	photo := "p"
+
+	w, err := svc.AddWaypoint(context.Background(), "user-1", "t", WaypointInput{
+		Label: "  Belvédère  ", Location: Coordinate{Longitude: 6.1, Latitude: 45.8}, PhotoID: &photo,
+	})
+	if err != nil {
+		t.Fatalf("AddWaypoint() error = %v", err)
+	}
+	if repo.added.Label != "Belvédère" || w.Photo == nil {
+		t.Fatalf("added %+v, returned %+v", repo.added, w)
+	}
+}
+
+func TestService_AddWaypoint_Errors(t *testing.T) {
+	owner := "user-1"
+	other := "nope"
+	long := strings.Repeat("a", MaxWaypointDescription+1)
+	valid := WaypointInput{Label: "Belvédère", Location: Coordinate{Longitude: 6, Latitude: 45}}
+
+	tests := []struct {
+		name   string
+		user   string
+		trail  Trail
+		mutate func(*WaypointInput)
+		want   error
+	}{
+		{"someone else's published trail", "user-2", Trail{UserID: &owner, IsPublished: true}, nil, ErrNotCreator},
+		{"someone else's draft", "user-2", Trail{UserID: &owner}, nil, ErrNotFound},
+		{"blank label", "user-1", Trail{UserID: &owner}, func(in *WaypointInput) { in.Label = "  " }, ErrLabelRequired},
+		{"long label", "user-1", Trail{UserID: &owner}, func(in *WaypointInput) { in.Label = strings.Repeat("a", MaxWaypointLabel+1) }, ErrLabelTooLong},
+		{"long description", "user-1", Trail{UserID: &owner}, func(in *WaypointInput) { in.Description = &long }, ErrWaypointDescriptionTooLong},
+		{"bad location", "user-1", Trail{UserID: &owner}, func(in *WaypointInput) { in.Location.Latitude = 91 }, ErrInvalidCoordinate},
+		{"unusable photo", "user-1", Trail{UserID: &owner}, func(in *WaypointInput) { in.PhotoID = &other }, ErrPhotoNotUsable},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			trail := tt.trail
+			repo := &fakeRepository{found: &trail, usablePhotos: map[string]bool{}}
+			in := valid
+			if tt.mutate != nil {
+				tt.mutate(&in)
+			}
+
+			_, err := NewService(repo).AddWaypoint(context.Background(), tt.user, "t", in)
+
+			if !errors.Is(err, tt.want) || repo.added != nil {
+				t.Fatalf("AddWaypoint() error = %v (added %v), want %v and nothing added", err, repo.added, tt.want)
 			}
 		})
 	}

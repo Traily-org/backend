@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -453,23 +454,46 @@ func columnExists(t *testing.T, pool *pgxpool.Pool, table, column string) bool {
 	return exists
 }
 
-func TestDown_RevertsTheLastMigrationThenRunReappliesIt(t *testing.T) {
+// reversibleMigrations returns the migrations from FirstReversible on, most
+// recent first: the order Down reverts them in.
+func reversibleMigrations(t *testing.T) []string {
+	t.Helper()
+
+	names, err := filepath.Glob("*.sql")
+	if err != nil {
+		t.Fatalf("glob migrations: %v", err)
+	}
+	var reversible []string
+	for _, name := range names {
+		if !migrations.IsDown(name) && name >= migrations.FirstReversible {
+			reversible = append(reversible, name)
+		}
+	}
+	slices.Sort(reversible)
+	slices.Reverse(reversible)
+	return reversible
+}
+
+func TestDown_RevertsTheReversibleMigrationsThenRunReappliesThem(t *testing.T) {
 	pool := testutil.NewEmptyDatabase(t)
 	ctx := context.Background()
 	if err := migrations.Run(ctx, pool); err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
 	applied := countAppliedMigrations(t, pool)
+	reversible := reversibleMigrations(t)
 
-	name, err := migrations.Down(ctx, pool)
-	if err != nil {
-		t.Fatalf("Down() error = %v", err)
+	for i, want := range reversible {
+		name, err := migrations.Down(ctx, pool)
+		if err != nil {
+			t.Fatalf("Down() #%d error = %v", i+1, err)
+		}
+		if name != want {
+			t.Fatalf("Down() #%d reverted %q, want %q (most recent first)", i+1, name, want)
+		}
 	}
-	if name != "032_species_taxonomy.sql" {
-		t.Fatalf("Down() reverted %q, want the last migration", name)
-	}
-	if got := countAppliedMigrations(t, pool); got != applied-1 {
-		t.Fatalf("applied migrations = %d, want %d", got, applied-1)
+	if got := countAppliedMigrations(t, pool); got != applied-len(reversible) {
+		t.Fatalf("applied migrations = %d, want %d", got, applied-len(reversible))
 	}
 	if columnExists(t, pool, "species", "genus") || columnExists(t, pool, "species", "gbif_taxon_key") {
 		t.Fatal("the columns of 032 are still there after Down")
@@ -485,7 +509,7 @@ func TestDown_RevertsTheLastMigrationThenRunReappliesIt(t *testing.T) {
 		t.Fatalf("applied migrations = %d, want %d", got, applied)
 	}
 	if !columnExists(t, pool, "species", "genus") {
-		t.Fatal("Run did not reapply the reverted migration")
+		t.Fatal("Run did not reapply the reverted migrations")
 	}
 }
 
@@ -495,8 +519,10 @@ func TestDown_StopsAtAMigrationWithoutDownScript(t *testing.T) {
 	if err := migrations.Run(ctx, pool); err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if _, err := migrations.Down(ctx, pool); err != nil {
-		t.Fatalf("Down() error = %v", err)
+	for range reversibleMigrations(t) {
+		if _, err := migrations.Down(ctx, pool); err != nil {
+			t.Fatalf("Down() error = %v", err)
+		}
 	}
 	applied := countAppliedMigrations(t, pool)
 
@@ -507,6 +533,21 @@ func TestDown_StopsAtAMigrationWithoutDownScript(t *testing.T) {
 	}
 	if got := countAppliedMigrations(t, pool); got != applied {
 		t.Fatalf("applied migrations = %d, want %d: nothing must change", got, applied)
+	}
+}
+
+func TestTrailEnrichment_Columns(t *testing.T) {
+	pool := testutil.NewPool(t)
+
+	for table, columns := range map[string][]string{
+		"trails":    {"location", "cover_photo_id"},
+		"waypoints": {"photo_id"},
+	} {
+		for _, column := range columns {
+			if !columnExists(t, pool, table, column) {
+				t.Errorf("column %s.%s is missing", table, column)
+			}
+		}
 	}
 }
 

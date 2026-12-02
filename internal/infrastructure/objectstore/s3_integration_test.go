@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	nethttp "net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,5 +164,47 @@ func TestStore_Open_NotFound(t *testing.T) {
 
 	if _, err := store.Open(context.Background(), newKey()); !errors.Is(err, photo.ErrObjectNotFound) {
 		t.Fatalf("Open() error = %v, want %v", err, photo.ErrObjectNotFound)
+	}
+}
+
+func TestStore_PresignDownload_ReadsTheObject(t *testing.T) {
+	store := newStore(t)
+	ctx := context.Background()
+	key := newKey()
+	body := []byte("a photo of the Semnoz")
+	u, err := store.PresignUpload(ctx, key, photo.ContentTypeJPEG, int64(len(body)), time.Minute)
+	if err != nil {
+		t.Fatalf("PresignUpload() error = %v", err)
+	}
+	if status := put(t, u, body, nil); status != nethttp.StatusOK {
+		t.Fatalf("upload status = %d", status)
+	}
+
+	url, expiresAt, err := store.PresignDownload(ctx, key, time.Minute)
+	if err != nil {
+		t.Fatalf("PresignDownload() error = %v", err)
+	}
+	if time.Until(expiresAt) <= 0 || time.Until(expiresAt) > time.Minute {
+		t.Fatalf("expires at %v, want within a minute", expiresAt)
+	}
+
+	resp, err := nethttp.Get(url)
+	if err != nil {
+		t.Fatalf("GET presigned URL: %v", err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != nethttp.StatusOK || !bytes.Equal(got, body) {
+		t.Fatalf("GET = %d %q, want the uploaded bytes", resp.StatusCode, got)
+	}
+
+	// Without the signature, the private bucket refuses.
+	unsigned, err := nethttp.Get(strings.SplitN(url, "?", 2)[0])
+	if err != nil {
+		t.Fatalf("GET unsigned URL: %v", err)
+	}
+	unsigned.Body.Close()
+	if unsigned.StatusCode < 400 {
+		t.Fatalf("unsigned GET status = %d, want a refusal", unsigned.StatusCode)
 	}
 }

@@ -93,6 +93,20 @@ func (s *Store) PresignUpload(ctx context.Context, key string, contentType photo
 	}, nil
 }
 
+// PresignDownload returns a GET URL reading the object stored under key, valid
+// for ttl, and when it expires. The bucket is private: this is how the app
+// shows a photo.
+func (s *Store) PresignDownload(ctx context.Context, key string, ttl time.Duration) (string, time.Time, error) {
+	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("presign download of %s: %w", key, err)
+	}
+	return req.URL, time.Now().Add(ttl).UTC(), nil
+}
+
 // Stat describes the object stored under key, or returns
 // photo.ErrObjectNotFound.
 func (s *Store) Stat(ctx context.Context, key string) (photo.Object, error) {
