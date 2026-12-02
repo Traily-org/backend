@@ -81,7 +81,8 @@ task docker:dev
 
 Ça build et lance l'API (avec hot-reload via `air`), une base PostgreSQL, un Adminer et le
 stockage objet. L'API est disponible sur `http://localhost:8080`, Adminer sur
-`http://localhost:8081` et l'API S3 sur `http://localhost:3900`.
+`http://localhost:8082` et l'API S3 sur `http://localhost:3900`. Adminer n'est pas sur le
+port 8081, pris par le serveur de dev Expo du client : les deux stacks tournent ensemble.
 
 ### Stockage objet
 
