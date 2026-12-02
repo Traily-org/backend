@@ -25,8 +25,8 @@ import (
 
 // newPhotoFlow wires the real repositories, services, middlewares and router
 // on the shared test database and the test Garage, as cmd/main.go does, with
-// the photo and observation routes. It
-// reuses the request helpers of the report flow.
+// the photo and observation routes. It reuses the request helpers of the
+// report flow.
 func newPhotoFlow(t *testing.T) *reportFlow {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
