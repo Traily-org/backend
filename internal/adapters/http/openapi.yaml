@@ -29,6 +29,8 @@ tags:
     description: |
       Photo upload. Files go straight to the object storage through a
       presigned URL, never through the API.
+  - name: observations
+    description: Species seen by hikers, for the herbarium and the bestiary.
   - name: species
     description: The species reference, read-only.
   - name: reports
@@ -538,6 +540,198 @@ paths:
                 error:
                   code: CONFLICT
                   message: photo has not been uploaded yet
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/me/observations:
+    get:
+      tags: [observations]
+      operationId: listMyObservations
+      summary: List my observations
+      description: |
+        The observations of the authenticated user, most recently observed
+        first. Filter by the category of the species: flora for the
+        herbarium, fauna and insect for the bestiary. Observations without a
+        species are only listed without a category filter.
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/SpeciesCategory"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: A page of observations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ObservationPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /observations:
+    post:
+      tags: [observations]
+      operationId: createObservation
+      summary: Record an observation
+      description: |
+        Records a species seen by the authenticated user, from one of their
+        confirmed photos. A photo backs a single observation. The species is
+        given by `species_id` or by `scientific_name` (as the identification
+        of `POST /photos/{id}/confirm` answers), or omitted when unknown.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateObservationRequest"
+      responses:
+        "201":
+          description: Observation recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Observation"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          description: The photo does not exist or belongs to someone else.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: photo not found
+        "409":
+          description: The photo is not uploaded yet, or already has an observation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: CONFLICT
+                  message: photo already has an observation
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /observations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [observations]
+      operationId: getObservation
+      summary: Get an observation
+      description: An observation that is not public is answered 404 to anyone but its author.
+      responses:
+        "200":
+          description: The observation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Observation"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [observations]
+      operationId: updateObservation
+      summary: Change an observation
+      description: |
+        The author changes the species or the visibility; omitted fields are
+        left as they are. Changing the species puts the observation back to
+        pending validation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateObservationRequest"
+      responses:
+        "200":
+          description: The changed observation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Observation"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [observations]
+      operationId: deleteObservation
+      summary: Delete an observation
+      description: The author deletes the observation. Its photo is kept.
+      responses:
+        "204":
+          description: Observation deleted.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1328,6 +1522,157 @@ components:
         total:
           type: integer
           description: Number of species matching the filters.
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    Location:
+      type: object
+      description: WGS 84 position in decimal degrees.
+      required: [longitude, latitude]
+      properties:
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+
+    Visibility:
+      type: string
+      enum: [private, friends, public]
+      description: Friends-only content is visible to its author only, until the friendship model exists.
+
+    CreateObservationRequest:
+      type: object
+      required: [photo_id, location]
+      properties:
+        photo_id:
+          type: string
+          format: uuid
+          description: A confirmed photo of the user.
+        species_id:
+          type: string
+          format: uuid
+          description: The species, by ID. Not with scientific_name.
+        scientific_name:
+          type: string
+          maxLength: 200
+          description: The species, by scientific name, any case. Not with species_id.
+        location:
+          $ref: "#/components/schemas/Location"
+        altitude_meters:
+          type: number
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Score of the identification of the species.
+        trail_id:
+          type: string
+          format: uuid
+          description: The trail hiked, published or of the user.
+        observed_at:
+          type: string
+          format: date-time
+          description: Defaults to now; at most 5 minutes in the future.
+        visibility:
+          allOf:
+            - $ref: "#/components/schemas/Visibility"
+          default: public
+
+    UpdateObservationRequest:
+      type: object
+      properties:
+        species_id:
+          type: string
+          format: uuid
+        scientific_name:
+          type: string
+          maxLength: 200
+        visibility:
+          $ref: "#/components/schemas/Visibility"
+
+    Observation:
+      type: object
+      required:
+        - id
+        - user_id
+        - species
+        - photo_id
+        - trail_id
+        - location
+        - altitude_meters
+        - confidence
+        - validation_status
+        - visibility
+        - observed_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        species:
+          description: Null until the species is known.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, scientific_name, common_name, category]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                scientific_name:
+                  type: string
+                common_name:
+                  type: string
+                category:
+                  $ref: "#/components/schemas/SpeciesCategory"
+        photo_id:
+          type: [string, "null"]
+          format: uuid
+        trail_id:
+          type: [string, "null"]
+          format: uuid
+        location:
+          $ref: "#/components/schemas/Location"
+        altitude_meters:
+          type: [number, "null"]
+        confidence:
+          type: [number, "null"]
+        validation_status:
+          type: string
+          enum: [pending, validated, rejected]
+        visibility:
+          $ref: "#/components/schemas/Visibility"
+        observed_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ObservationPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Observation"
+        total:
+          type: integer
+          description: Number of observations matching the filter.
         limit:
           type: integer
         offset:

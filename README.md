@@ -191,6 +191,21 @@ La commande est idempotente (on peut la relancer) et refuse de tourner si
 - `GET /api/v1/moderation/reports` : liste pour le dashboard (modérateur ou admin),
   filtres `status`, `target_type`, pagination `limit`/`offset`.
 
+### Observations (herbier et bestiaire)
+
+Une observation, c'est une espèce vue par un randonneur, à un endroit et à un moment donnés,
+avec la photo qui la prouve. Une fois la photo confirmée (`POST /api/v1/photos/{id}/confirm`),
+l'app appelle `POST /api/v1/observations` avec l'identifiant de la photo, la position, et
+l'espèce : soit son `species_id`, soit le `scientific_name` renvoyé par l'identification.
+L'espèce peut aussi être omise si elle est inconnue. Une photo ne sert qu'à une seule
+observation, et elle doit appartenir à l'utilisateur. L'espèce doit exister dans le
+référentiel (`species`), qui reste vide tant que l'import (TRA-87) n'est pas fait.
+
+`GET /api/v1/users/me/observations?category=flora` alimente l'herbier, `fauna` et `insect`
+le bestiaire. Une observation non publique n'est visible que par son auteur. L'auteur peut
+changer l'espèce ou la visibilité (`PATCH`), ce qui remet la validation à « en attente » si
+l'espèce change, et peut la supprimer (`DELETE`) : la photo, elle, est gardée.
+
 ### Rétention et sauvegarde des photos
 
 **Rétention.** L'API applique la politique de rétention toutes les

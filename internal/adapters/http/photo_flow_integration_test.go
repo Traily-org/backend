@@ -15,6 +15,7 @@ import (
 	"github.com/traily-org/server/internal/adapters/http"
 	"github.com/traily-org/server/internal/adapters/http/middleware"
 	"github.com/traily-org/server/internal/auth"
+	"github.com/traily-org/server/internal/domain/observation"
 	"github.com/traily-org/server/internal/domain/photo"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
@@ -23,7 +24,8 @@ import (
 )
 
 // newPhotoFlow wires the real repositories, services, middlewares and router
-// on the shared test database and the test Garage, as cmd/main.go does. It
+// on the shared test database and the test Garage, as cmd/main.go does, with
+// the photo and observation routes. It
 // reuses the request helpers of the report flow.
 func newPhotoFlow(t *testing.T) *reportFlow {
 	t.Helper()
@@ -52,6 +54,7 @@ func newPhotoFlow(t *testing.T) *reportFlow {
 		Users:        http.NewUserHandler(users),
 		Auth:         http.NewAuthHandler(authService),
 		Photos:       http.NewPhotoHandler(photo.NewService(postgres.NewPhotoRepository(pool), store)),
+		Observations: http.NewObservationHandler(observation.NewService(postgres.NewObservationRepository(pool))),
 		Authenticate: middleware.Authenticate(authService),
 	})
 	if err != nil {
