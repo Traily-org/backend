@@ -154,3 +154,13 @@ func TestStorageConfigValidate_MissingValues_NamesThem(t *testing.T) {
 		t.Errorf("error %q names a set variable", err)
 	}
 }
+
+func TestLoad_CORSAllowedOrigins_SplitsAndTrims(t *testing.T) {
+	t.Setenv("CORS_ALLOWED_ORIGINS", " http://localhost:8081 , ,https://app.traily.dev ")
+
+	got := Load().CORSAllowedOrigins
+
+	if len(got) != 2 || got[0] != "http://localhost:8081" || got[1] != "https://app.traily.dev" {
+		t.Fatalf("CORSAllowedOrigins = %q", got)
+	}
+}
