@@ -16,6 +16,7 @@ import (
 	"github.com/traily-org/server/internal/adapters/http/middleware"
 	"github.com/traily-org/server/internal/auth"
 	"github.com/traily-org/server/internal/domain/photo"
+	"github.com/traily-org/server/internal/domain/trail"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
@@ -23,8 +24,9 @@ import (
 )
 
 // newPhotoFlow wires the real repositories, services, middlewares and router
-// on the shared test database and the test Garage, as cmd/main.go does. It
-// reuses the request helpers of the report flow.
+// on the shared test database and the test Garage, as cmd/main.go does, with
+// the photo and trail routes. It reuses the request helpers of the report
+// flow.
 func newPhotoFlow(t *testing.T) *reportFlow {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -48,8 +50,12 @@ func newPhotoFlow(t *testing.T) *reportFlow {
 		SecretKey:      g.SecretKey,
 	})
 
+	trails := trail.NewService(postgres.NewTrailRepository(pool))
+	trails.SetPhotoSigner(store)
+
 	srv, err := http.NewServer(http.Deps{
 		Users:        http.NewUserHandler(users),
+		Trails:       http.NewTrailHandler(trails),
 		Auth:         http.NewAuthHandler(authService),
 		Photos:       http.NewPhotoHandler(photo.NewService(postgres.NewPhotoRepository(pool), store)),
 		Authenticate: middleware.Authenticate(authService),

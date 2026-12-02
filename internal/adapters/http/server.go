@@ -61,6 +61,8 @@ type TrailRoutes interface {
 	Get(c *gin.Context)
 	ListByUser(c *gin.Context)
 	Create(c *gin.Context)
+	Waypoints(c *gin.Context)
+	AddWaypoint(c *gin.Context)
 }
 
 // SpeciesRoutes are the /species endpoints.
@@ -201,6 +203,8 @@ func (s *Server) registerRoutes() {
 		trails.GET("", d.Trails.ListByUser)
 		trails.POST("", middleware.MaxBodyBytes(maxTrailBodyBytes), d.Trails.Create)
 		trails.GET("/:id", d.Trails.Get)
+		trails.GET("/:id/waypoints", d.Trails.Waypoints)
+		trails.POST("/:id/waypoints", d.Trails.AddWaypoint)
 	}
 
 	if d.Species != nil {

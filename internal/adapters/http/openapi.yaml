@@ -442,6 +442,85 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+
+  /trails/{id}/waypoints:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [trails]
+      operationId: listTrailWaypoints
+      summary: List the points of interest of a trail
+      description: In order along the trail. They follow the visibility of the trail.
+      responses:
+        "200":
+          description: The points of interest, possibly none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Waypoint"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [trails]
+      operationId: addTrailWaypoint
+      summary: Add a point of interest to a trail
+      description: |
+        The creator of the trail appends a point of interest. Its photo, if
+        any, is a confirmed photo of the creator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddWaypointRequest"
+      responses:
+        "201":
+          description: Point of interest added.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Waypoint"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The user is not the creator of the trail (`FORBIDDEN`), or is banned (`ACCOUNT_BANNED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: FORBIDDEN
+                  message: only the creator of the trail can add points of interest
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /photos:
     post:
       tags: [photos]
@@ -1067,6 +1146,14 @@ components:
         is_published:
           type: boolean
           default: true
+        location:
+          type: string
+          maxLength: 200
+          description: Area or village the trail is in, such as "Semnoz".
+        cover_photo_id:
+          type: string
+          format: uuid
+          description: A confirmed photo of the user, uploaded through `POST /photos`.
 
     Trail:
       type: object
@@ -1081,6 +1168,9 @@ components:
         - elevation_loss_meters
         - estimated_duration_seconds
         - path
+        - location
+        - cover_photo
+        - creator
         - is_official
         - is_published
         - created_at
@@ -1109,6 +1199,18 @@ components:
           type: [integer, "null"]
         path:
           $ref: "#/components/schemas/LineString"
+        location:
+          type: [string, "null"]
+          description: Area or village the trail is in.
+        cover_photo:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/TrailPhoto"
+        creator:
+          description: Null once the creator deleted their account.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/TrailCreator"
         is_official:
           type: boolean
           description: Curated by Traily. Never set through the API.
@@ -1120,6 +1222,99 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    TrailPhoto:
+      type: object
+      description: |
+        A photo of a trail or of a point of interest. The bucket is private:
+        `url` reads it until `url_expires_at` (one hour), then fetch the
+        trail again for a new URL.
+      required: [id, url, url_expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+        url_expires_at:
+          type: string
+          format: date-time
+
+    TrailCreator:
+      type: object
+      required: [id, display_name, avatar_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: [string, "null"]
+          description: The display name of the user, or their username; null when neither is set.
+        avatar_url:
+          type: [string, "null"]
+          format: uri
+
+    Waypoint:
+      type: object
+      description: A point of interest along a trail.
+      required: [id, label, description, location, order, photo, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        description:
+          type: [string, "null"]
+        location:
+          type: object
+          description: WGS 84 position in decimal degrees.
+          required: [longitude, latitude]
+          properties:
+            longitude:
+              type: number
+            latitude:
+              type: number
+        order:
+          type: integer
+          minimum: 0
+          description: Position along the trail, from 0.
+        photo:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/TrailPhoto"
+        created_at:
+          type: string
+          format: date-time
+
+    AddWaypointRequest:
+      type: object
+      required: [label, location]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        location:
+          type: object
+          required: [longitude, latitude]
+          properties:
+            longitude:
+              type: number
+              minimum: -180
+              maximum: 180
+            latitude:
+              type: number
+              minimum: -90
+              maximum: 90
+        photo_id:
+          type: string
+          format: uuid
+          description: A confirmed photo of the creator of the trail.
 
     RequestPhotoUploadRequest:
       type: object

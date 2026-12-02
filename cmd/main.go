@@ -91,6 +91,7 @@ func main() {
 		cors = middleware.CORS(cfg.CORSAllowedOrigins)
 	}
 	trailService := trail.NewService(postgres.NewTrailRepository(pool))
+	trailService.SetPhotoSigner(store)
 
 	go jobs.Every(ctx, cfg.Storage.RetentionInterval, "photo retention", func(ctx context.Context) error {
 		report, err := photoService.Purge(ctx, time.Now())
