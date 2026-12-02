@@ -24,4 +24,20 @@ var (
 	// ErrInvalidCoordinate is returned for a longitude outside [-180, 180] or a
 	// latitude outside [-90, 90].
 	ErrInvalidCoordinate = apperror.Validation("path coordinates must be within longitude [-180, 180] and latitude [-90, 90]")
+	// ErrLocationTooLong is returned for a location over MaxLocationLength.
+	ErrLocationTooLong = apperror.Validation("location must be at most 200 characters")
+	// ErrPhotoNotUsable is returned for a photo that is not a confirmed
+	// photo of the user.
+	ErrPhotoNotUsable = apperror.Validation("photo must be a confirmed photo of yours")
+	// ErrNotCreator is returned when someone else than its creator adds a
+	// point of interest to a trail they can see.
+	ErrNotCreator = apperror.Forbidden("only the creator of the trail can add points of interest")
+	// ErrLabelRequired is returned for a point of interest with a blank
+	// label.
+	ErrLabelRequired = apperror.Validation("label is required")
+	// ErrLabelTooLong is returned for a label over MaxWaypointLabel.
+	ErrLabelTooLong = apperror.Validation("label must be at most 200 characters")
+	// ErrWaypointDescriptionTooLong is returned for a description over
+	// MaxWaypointDescription.
+	ErrWaypointDescriptionTooLong = apperror.Validation("description must be at most 2000 characters")
 )

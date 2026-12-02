@@ -16,6 +16,8 @@ type trailService interface {
 	Get(ctx context.Context, viewerID, id string) (trail.Trail, error)
 	ListByUser(ctx context.Context, viewerID, userID string) ([]trail.Trail, error)
 	Create(ctx context.Context, t trail.Trail) (trail.Trail, error)
+	Waypoints(ctx context.Context, viewerID, id string) ([]trail.Waypoint, error)
+	AddWaypoint(ctx context.Context, userID, id string, in trail.WaypointInput) (trail.Waypoint, error)
 }
 
 // TrailHandler serves the /trails endpoints.
@@ -106,6 +108,10 @@ func (h *TrailHandler) Create(ctx *gin.Context) {
 	if req.IsPublished != nil {
 		t.IsPublished = *req.IsPublished
 	}
+	t.Location = req.Location
+	if req.CoverPhotoID != nil {
+		t.Cover = &trail.Photo{ID: *req.CoverPhotoID}
+	}
 
 	created, err := h.service.Create(ctx.Request.Context(), t)
 	if err != nil {
@@ -114,4 +120,55 @@ func (h *TrailHandler) Create(ctx *gin.Context) {
 	}
 
 	response.JSON(ctx, nethttp.StatusCreated, newTrailResponse(created))
+}
+
+// Waypoints handles GET /trails/:id/waypoints: the points of interest of the
+// trail, in order. They follow the visibility of the trail.
+func (h *TrailHandler) Waypoints(ctx *gin.Context) {
+	viewerID, ok := middleware.UserID(ctx)
+	if !ok {
+		response.Error(ctx, errAuthenticationRequired)
+		return
+	}
+
+	waypoints, err := h.service.Waypoints(ctx.Request.Context(), viewerID, ctx.Param("id"))
+	if err != nil {
+		response.Error(ctx, err)
+		return
+	}
+
+	responses := make([]waypointResponse, len(waypoints))
+	for i, w := range waypoints {
+		responses[i] = newWaypointResponse(w)
+	}
+	response.JSON(ctx, nethttp.StatusOK, responses)
+}
+
+// AddWaypoint handles POST /trails/:id/waypoints: the creator of the trail
+// appends a point of interest.
+func (h *TrailHandler) AddWaypoint(ctx *gin.Context) {
+	userID, ok := middleware.UserID(ctx)
+	if !ok {
+		response.Error(ctx, errAuthenticationRequired)
+		return
+	}
+
+	var req addWaypointRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.BindError(ctx, err)
+		return
+	}
+
+	w, err := h.service.AddWaypoint(ctx.Request.Context(), userID, ctx.Param("id"), trail.WaypointInput{
+		Label:       req.Label,
+		Description: req.Description,
+		Location:    trail.Coordinate{Longitude: *req.Location.Longitude, Latitude: *req.Location.Latitude},
+		PhotoID:     req.PhotoID,
+	})
+	if err != nil {
+		response.Error(ctx, err)
+		return
+	}
+
+	response.JSON(ctx, nethttp.StatusCreated, newWaypointResponse(w))
 }

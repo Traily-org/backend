@@ -61,7 +61,12 @@ func (r *TrailRepository) ListByUserID(ctx context.Context, userID string, inclu
 // Create inserts t and returns the stored trail. A user_id that does not
 // reference an existing user is reported as a validation error.
 func (r *TrailRepository) Create(ctx context.Context, t trail.Trail) (trail.Trail, error) {
-	row := r.pool.QueryRow(ctx, createTrailQuery,
+	var coverID *string
+	if t.Cover != nil {
+		coverID = &t.Cover.ID
+	}
+	var id string
+	err := r.pool.QueryRow(ctx, createTrailQuery,
 		t.UserID,
 		t.Name,
 		t.Description,
@@ -72,21 +77,106 @@ func (r *TrailRepository) Create(ctx context.Context, t trail.Trail) (trail.Trai
 		t.EstimatedDurationSeconds,
 		lineStringWKT(t.Path),
 		t.IsPublished,
-	)
-
-	created, err := scanTrail(row)
+		t.Location,
+		coverID,
+	).Scan(&id)
 	if err != nil {
 		return trail.Trail{}, mapError(err, trail.ErrNotFound)
 	}
 
-	return created, nil
+	return r.GetByID(ctx, id)
+}
+
+const (
+	photoUsableQuery = `SELECT EXISTS (SELECT 1 FROM photos WHERE id = $1 AND user_id = $2 AND confirmed_at IS NOT NULL)`
+
+	waypointColumns = `w.id::text, w.trail_id::text, w.label, w.description, ST_X(w.location), ST_Y(w.location),
+		w.order_index, p.id::text, p.storage_key, w.created_at`
+
+	listWaypointsQuery = `
+		SELECT ` + waypointColumns + `
+		FROM waypoints w LEFT JOIN photos p ON p.id = w.photo_id
+		WHERE w.trail_id = $1
+		ORDER BY w.order_index`
+
+	// addWaypointQuery appends the point after the last one of the trail.
+	// The unique (trail_id, order_index) constraint makes a concurrent
+	// append fail rather than share a position.
+	addWaypointQuery = `
+		WITH added AS (
+			INSERT INTO waypoints (trail_id, label, description, location, photo_id, order_index)
+			VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6,
+				(SELECT COALESCE(max(order_index) + 1, 0) FROM waypoints WHERE trail_id = $1))
+			RETURNING *
+		)
+		SELECT ` + waypointColumns + `
+		FROM added w LEFT JOIN photos p ON p.id = w.photo_id`
+)
+
+// PhotoUsable reports whether photoID is a confirmed photo of userID.
+func (r *TrailRepository) PhotoUsable(ctx context.Context, photoID, userID string) (bool, error) {
+	var usable bool
+	if err := r.pool.QueryRow(ctx, photoUsableQuery, photoID, userID).Scan(&usable); err != nil {
+		return false, mapError(err, trail.ErrPhotoNotUsable)
+	}
+	return usable, nil
+}
+
+// ListWaypoints returns the points of interest of the trail, in order.
+func (r *TrailRepository) ListWaypoints(ctx context.Context, trailID string) ([]trail.Waypoint, error) {
+	rows, err := r.pool.Query(ctx, listWaypointsQuery, trailID)
+	if err != nil {
+		return nil, mapError(err, trail.ErrNotFound)
+	}
+	defer rows.Close()
+
+	waypoints := []trail.Waypoint{}
+	for rows.Next() {
+		w, err := scanWaypoint(rows)
+		if err != nil {
+			return nil, mapError(err, trail.ErrNotFound)
+		}
+		waypoints = append(waypoints, w)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapError(err, trail.ErrNotFound)
+	}
+	return waypoints, nil
+}
+
+// AddWaypoint appends a point of interest to the trail and returns it.
+func (r *TrailRepository) AddWaypoint(ctx context.Context, trailID string, in trail.WaypointInput) (trail.Waypoint, error) {
+	w, err := scanWaypoint(r.pool.QueryRow(ctx, addWaypointQuery,
+		trailID, in.Label, in.Description, in.Location.Longitude, in.Location.Latitude, in.PhotoID))
+	if err != nil {
+		return trail.Waypoint{}, mapError(err, trail.ErrNotFound)
+	}
+	return w, nil
+}
+
+func scanWaypoint(row pgx.Row) (trail.Waypoint, error) {
+	var (
+		w                 trail.Waypoint
+		photoID, photoKey *string
+	)
+	err := row.Scan(&w.ID, &w.TrailID, &w.Label, &w.Description, &w.Location.Longitude, &w.Location.Latitude,
+		&w.Order, &photoID, &photoKey, &w.CreatedAt)
+	if err != nil {
+		return trail.Waypoint{}, err
+	}
+	if photoID != nil {
+		w.Photo = &trail.Photo{ID: *photoID, StorageKey: *photoKey}
+	}
+	return w, nil
 }
 
 func scanTrail(row pgx.Row) (trail.Trail, error) {
 	var (
-		t          trail.Trail
-		difficulty string
-		geoJSON    string
+		t                   trail.Trail
+		difficulty          string
+		geoJSON             string
+		coverID, coverKey   *string
+		creatorName, avatar *string
 	)
 	err := row.Scan(
 		&t.ID,
@@ -103,9 +193,21 @@ func scanTrail(row pgx.Row) (trail.Trail, error) {
 		&t.IsPublished,
 		&t.CreatedAt,
 		&t.UpdatedAt,
+		&t.Location,
+		&coverID,
+		&coverKey,
+		&creatorName,
+		&avatar,
 	)
 	if err != nil {
 		return trail.Trail{}, err
+	}
+
+	if coverID != nil {
+		t.Cover = &trail.Photo{ID: *coverID, StorageKey: *coverKey}
+	}
+	if t.UserID != nil {
+		t.Creator = &trail.Creator{ID: *t.UserID, DisplayName: creatorName, AvatarURL: avatar}
 	}
 
 	t.Difficulty = trail.Difficulty(difficulty)

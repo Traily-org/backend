@@ -31,6 +31,9 @@ extensions possibles sont `jpg`, `png`, `webp` et `heic`.
 - **Une clé ne change jamais.** Elle ne contient que des identifiants stables. Rattacher
   une photo à une trace ou changer sa visibilité ne la déplace pas. Une nouvelle version
   d'un fichier est un nouvel objet, avec une nouvelle clé.
+- **On lit un objet par une URL présignée.** Le bucket est privé : l'API renvoie avec
+  chaque photo une URL de lecture temporaire (une heure pour les photos des traces), et
+  jamais l'adresse brute de l'objet.
 - **La base fait référence.** Tout objet correspond à une ligne en base qui porte sa clé.
   Un objet sans ligne est orphelin et peut être supprimé.
 

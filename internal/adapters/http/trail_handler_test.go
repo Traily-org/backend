@@ -17,6 +17,16 @@ type fakeTrailService struct {
 	getFn    func(ctx context.Context, viewerID, id string) (trail.Trail, error)
 	listFn   func(ctx context.Context, viewerID, userID string) ([]trail.Trail, error)
 	createFn func(ctx context.Context, t trail.Trail) (trail.Trail, error)
+	wpFn     func(ctx context.Context, viewerID, id string) ([]trail.Waypoint, error)
+	addWpFn  func(ctx context.Context, userID, id string, in trail.WaypointInput) (trail.Waypoint, error)
+}
+
+func (f *fakeTrailService) Waypoints(ctx context.Context, viewerID, id string) ([]trail.Waypoint, error) {
+	return f.wpFn(ctx, viewerID, id)
+}
+
+func (f *fakeTrailService) AddWaypoint(ctx context.Context, userID, id string, in trail.WaypointInput) (trail.Waypoint, error) {
+	return f.addWpFn(ctx, userID, id, in)
 }
 
 func (f *fakeTrailService) Get(ctx context.Context, viewerID, id string) (trail.Trail, error) {
@@ -484,5 +494,136 @@ func TestCreateTrail_AcceptsMaxPoints(t *testing.T) {
 	}
 	if len(received.Path) != 50000 {
 		t.Fatalf("path has %d points, want 50000", len(received.Path))
+	}
+}
+
+func TestCreateTrail_LocationAndCover(t *testing.T) {
+	var received trail.Trail
+	coverID := "33333333-3333-4333-8333-333333333333"
+	body := strings.Replace(createTrailBody, `"name": "Tour du lac",`, `"name": "Tour du lac", "location": "Annecy", "cover_photo_id": "`+coverID+`",`, 1)
+
+	rec, _ := serveTrail(t, &fakeTrailService{createFn: echoCreate(&received)}, nethttp.MethodPost, "/api/v1/trails", body)
+
+	if rec.Code != nethttp.StatusCreated {
+		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	}
+	if received.Location == nil || *received.Location != "Annecy" || received.Cover == nil || received.Cover.ID != coverID {
+		t.Fatalf("location = %v, cover = %+v", received.Location, received.Cover)
+	}
+
+	for name, field := range map[string]string{
+		"location over 200 characters": `"location": "` + strings.Repeat("a", 201) + `",`,
+		"cover not a uuid":             `"cover_photo_id": "cover",`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := strings.Replace(createTrailBody, `"name": "Tour du lac",`, `"name": "Tour du lac", `+field, 1)
+			rec, env := serveTrail(t, &fakeTrailService{}, nethttp.MethodPost, "/api/v1/trails", bad)
+			if rec.Code != nethttp.StatusBadRequest || env.Error == nil || env.Error.Code != "VALIDATION_ERROR" {
+				t.Fatalf("status = %d, error = %+v, want 400", rec.Code, env.Error)
+			}
+		})
+	}
+}
+
+func TestGetTrail_CoverAndCreator(t *testing.T) {
+	expires := time.Date(2026, 12, 2, 13, 0, 0, 0, paris)
+	location, name := "Annecy", "Camille"
+	enriched := sampleTrail
+	enriched.Location = &location
+	enriched.Cover = &trail.Photo{ID: "c-1", URL: "https://storage.test/c", URLExpiresAt: expires}
+	enriched.Creator = &trail.Creator{ID: sampleUserID, DisplayName: &name}
+	svc := &fakeTrailService{getFn: func(context.Context, string, string) (trail.Trail, error) { return enriched, nil }}
+
+	rec, env := serveTrail(t, svc, nethttp.MethodGet, "/api/v1/trails/trail-1", "")
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	data := decodeData(t, env)
+	cover, _ := data["cover_photo"].(map[string]any)
+	creator, _ := data["creator"].(map[string]any)
+	if data["location"] != "Annecy" || cover["url"] != "https://storage.test/c" || cover["url_expires_at"] != "2026-12-02T11:00:00Z" {
+		t.Fatalf("location = %v, cover = %v", data["location"], cover)
+	}
+	if creator["id"] != sampleUserID || creator["display_name"] != "Camille" || creator["avatar_url"] != nil {
+		t.Fatalf("creator = %v", creator)
+	}
+
+	rec, env = serveTrail(t, &fakeTrailService{getFn: func(context.Context, string, string) (trail.Trail, error) { return sampleTrail, nil }}, nethttp.MethodGet, "/api/v1/trails/trail-1", "")
+	if data := decodeData(t, env); rec.Code != nethttp.StatusOK || data["cover_photo"] != nil || data["creator"] != nil || data["location"] != nil {
+		t.Fatalf("plain trail = %v, want null cover, creator and location", data)
+	}
+}
+
+func TestTrailWaypoints(t *testing.T) {
+	desc := "Vue sur le lac"
+	svc := &fakeTrailService{wpFn: func(_ context.Context, viewerID, id string) ([]trail.Waypoint, error) {
+		if viewerID != sampleUserID || id != "trail-1" {
+			t.Errorf("Waypoints(%q, %q)", viewerID, id)
+		}
+		return []trail.Waypoint{{
+			ID: "w-1", Label: "Belvédère", Description: &desc, Order: 0,
+			Location:  trail.Coordinate{Longitude: 6.13, Latitude: 45.9},
+			Photo:     &trail.Photo{ID: "p-1", URL: "https://storage.test/p"},
+			CreatedAt: createdAt,
+		}}, nil
+	}}
+
+	rec, env := serveTrail(t, svc, nethttp.MethodGet, "/api/v1/trails/trail-1/waypoints", "")
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(env.Data, &items); err != nil || len(items) != 1 {
+		t.Fatalf("data = %s (err %v)", env.Data, err)
+	}
+	photo, _ := items[0]["photo"].(map[string]any)
+	loc, _ := items[0]["location"].(map[string]any)
+	if items[0]["label"] != "Belvédère" || photo["url"] != "https://storage.test/p" || loc["latitude"] != 45.9 || items[0]["order"] != float64(0) {
+		t.Fatalf("waypoint = %v", items[0])
+	}
+
+	svc = &fakeTrailService{wpFn: func(context.Context, string, string) ([]trail.Waypoint, error) { return nil, trail.ErrNotFound }}
+	if rec, _ := serveTrail(t, svc, nethttp.MethodGet, "/api/v1/trails/draft/waypoints", ""); rec.Code != nethttp.StatusNotFound {
+		t.Fatalf("hidden trail: status = %d, want 404", rec.Code)
+	}
+}
+
+func TestAddTrailWaypoint(t *testing.T) {
+	photoID := "44444444-4444-4444-8444-444444444444"
+	svc := &fakeTrailService{addWpFn: func(_ context.Context, userID, id string, in trail.WaypointInput) (trail.Waypoint, error) {
+		if userID != sampleUserID || id != "trail-1" || in.Label != "Belvédère" || in.PhotoID == nil || *in.PhotoID != photoID {
+			t.Errorf("AddWaypoint(%q, %q, %+v)", userID, id, in)
+		}
+		if in.Location != (trail.Coordinate{Longitude: 0, Latitude: 45.9}) {
+			t.Errorf("location = %+v", in.Location)
+		}
+		return trail.Waypoint{ID: "w-1", Label: in.Label, Location: in.Location, CreatedAt: createdAt}, nil
+	}}
+
+	rec, _ := serveTrail(t, svc, nethttp.MethodPost, "/api/v1/trails/trail-1/waypoints",
+		`{"label": "Belvédère", "location": {"longitude": 0, "latitude": 45.9}, "photo_id": "`+photoID+`"}`)
+	if rec.Code != nethttp.StatusCreated {
+		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	}
+
+	for name, body := range map[string]string{
+		"missing label":    `{"location": {"longitude": 6, "latitude": 45}}`,
+		"missing location": `{"label": "x"}`,
+		"photo not a uuid": `{"label": "x", "location": {"longitude": 6, "latitude": 45}, "photo_id": "p"}`,
+	} {
+		rec, _ := serveTrail(t, &fakeTrailService{}, nethttp.MethodPost, "/api/v1/trails/trail-1/waypoints", body)
+		if rec.Code != nethttp.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", name, rec.Code)
+		}
+	}
+
+	svc = &fakeTrailService{addWpFn: func(context.Context, string, string, trail.WaypointInput) (trail.Waypoint, error) {
+		return trail.Waypoint{}, trail.ErrNotCreator
+	}}
+	rec, env := serveTrail(t, svc, nethttp.MethodPost, "/api/v1/trails/trail-1/waypoints", `{"label": "x", "location": {"longitude": 6, "latitude": 45}}`)
+	if rec.Code != nethttp.StatusForbidden || env.Error == nil || env.Error.Code != "FORBIDDEN" {
+		t.Fatalf("not the creator: status = %d, error = %+v, want 403", rec.Code, env.Error)
 	}
 }

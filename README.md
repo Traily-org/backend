@@ -191,6 +191,20 @@ La commande est idempotente (on peut la relancer) et refuse de tourner si
 - `GET /api/v1/moderation/reports` : liste pour le dashboard (modérateur ou admin),
   filtres `status`, `target_type`, pagination `limit`/`offset`.
 
+### Traces
+
+`POST /api/v1/trails` enregistre une trace de l'utilisateur connecté. On peut y ajouter la
+zone (`location`, par exemple « Semnoz ») et une photo de couverture (`cover_photo_id`) :
+une photo de l'utilisateur, envoyée puis confirmée par `/photos` comme les autres.
+`GET /api/v1/trails/{id}` renvoie aussi le créateur (nom affiché et avatar), et la
+couverture avec une URL de lecture valable une heure, puisque le bucket est privé. Il suffit
+de relire la trace pour obtenir une nouvelle URL.
+
+Les points d'intérêt se lisent avec `GET /api/v1/trails/{id}/waypoints`, dans l'ordre du
+parcours, et suivent la visibilité de la trace. Seul le créateur en ajoute, à la fin de la
+liste, avec `POST /api/v1/trails/{id}/waypoints` (titre, description, position, et en
+option une de ses photos).
+
 ### Rétention et sauvegarde des photos
 
 **Rétention.** L'API applique la politique de rétention toutes les
