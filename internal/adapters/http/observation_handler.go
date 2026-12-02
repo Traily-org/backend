@@ -189,13 +189,6 @@ func speciesRef(id, scientificName *string) *observation.SpeciesRef {
 	return ref
 }
 
-// locationRequest is a WGS 84 position. Pointers tell a missing coordinate
-// from 0.
-type locationRequest struct {
-	Longitude *float64 `json:"longitude" binding:"required"`
-	Latitude  *float64 `json:"latitude" binding:"required"`
-}
-
 // createObservationRequest is the payload of POST /observations. The species
 // is given by species_id or by scientific_name, as the identification
 // answers, or not at all when unknown.
@@ -233,12 +226,6 @@ type observationSpeciesResponse struct {
 	ScientificName string `json:"scientific_name"`
 	CommonName     string `json:"common_name"`
 	Category       string `json:"category"`
-}
-
-// locationResponse is a WGS 84 position.
-type locationResponse struct {
-	Longitude float64 `json:"longitude"`
-	Latitude  float64 `json:"latitude"`
 }
 
 // observationResponse is the representation of an observation. Dates are
