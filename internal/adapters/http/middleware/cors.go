@@ -21,6 +21,8 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 		h := c.Writer.Header()
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Add("Vary", "Origin")
+		// Lets the web app read when to retry after a 429.
+		h.Set("Access-Control-Expose-Headers", "Retry-After")
 		if c.Request.Method == nethttp.MethodOptions {
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")

@@ -63,6 +63,35 @@ denied app s3api delete-bucket --bucket "$S3_BUCKET"
 denied app s3api put-bucket-cors --bucket "$S3_BUCKET" \
   --cors-configuration '{"CORSRules": [{"AllowedOrigins": ["*"], "AllowedMethods": ["GET"]}]}'
 
+# preflight ORIGIN prints the origin the bucket allows for a browser upload
+# from ORIGIN, or nothing. Browsers drop a preflight that does not succeed,
+# whatever its headers: Garage refuses others with 403 but still sends
+# Access-Control-Allow-Origin: *.
+preflight() {
+  headers=$(curl -s -o /dev/null -D - -X OPTIONS "$S3_URL/$S3_BUCKET/$OBJECT" \
+    -H "Origin: $1" -H "Access-Control-Request-Method: PUT" -H "Access-Control-Request-Headers: content-type" | tr -d '\r')
+  case "$(echo "$headers" | head -1 | cut -d' ' -f2)" in
+    2*) echo "$headers" | sed -n 's/^[Aa]ccess-[Cc]ontrol-[Aa]llow-[Oo]rigin: //p' ;;
+  esac
+}
+
+expect_origin() {
+  if [ "$(preflight "$1")" = "$2" ]; then
+    echo "ok      browser upload from ${1}: ${3}"
+  else
+    echo "FAIL    browser upload from ${1}: should be ${3}"
+    failures=$((failures + 1))
+  fi
+}
+
+web_origin="${CORS_ALLOWED_ORIGINS:-}"
+web_origin="${web_origin%%,*}"
+web_origin="${web_origin%/}"
+if [ -n "$web_origin" ]; then
+  expect_origin "$web_origin" "$web_origin" allowed
+fi
+expect_origin "https://evil.example" "" denied
+
 allowed app s3api delete-object --bucket "$S3_BUCKET" --key "$OBJECT"
 rm -f "$body"
 

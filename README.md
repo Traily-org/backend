@@ -122,7 +122,9 @@ Pour la version web de l'app, lister son origine dans `CORS_ALLOWED_ORIGINS`. L'
 l'utilise pour ses propres réponses, et `garage-init` pour autoriser l'envoi depuis le
 navigateur vers le bucket. La clé de l'API n'a pas le droit de modifier le bucket :
 `init.sh` passe par une clé propriétaire temporaire, supprimée aussitôt. Après un
-changement, relancer `docker compose up garage-init`.
+changement, relancer `docker compose up garage-init`. `task docker:storage:check` vérifie
+que la première origine de la liste peut envoyer un fichier au bucket depuis un
+navigateur, et qu'une autre origine ne le peut pas.
 
 ### Documentation de l'API
 
