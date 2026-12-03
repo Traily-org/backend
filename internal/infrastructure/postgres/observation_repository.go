@@ -46,7 +46,7 @@ const (
 	updateObservationQuery = `
 		UPDATE observations SET
 			species_id = COALESCE($2, species_id),
-			validation_status = CASE WHEN $2::uuid IS NULL THEN validation_status ELSE 'pending' END,
+			validation_status = CASE WHEN species_id IS DISTINCT FROM COALESCE($2::uuid, species_id) THEN 'pending' ELSE validation_status END,
 			visibility = COALESCE($3::text::visibility_level, visibility),
 			updated_at = now()
 		WHERE id = $1`
@@ -171,8 +171,8 @@ func (r *ObservationRepository) ListByUser(ctx context.Context, userID string, f
 	return observation.Page{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, nil
 }
 
-// Update sets the species, which puts the observation back to pending, and
-// the visibility, each when not nil, then returns the observation.
+// Update sets the species, which puts the observation back to pending when it
+// changes, and the visibility, each when not nil, then returns the observation.
 func (r *ObservationRepository) Update(ctx context.Context, id string, speciesID *string, visibility *observation.Visibility) (observation.Observation, error) {
 	var vis *string
 	if visibility != nil {

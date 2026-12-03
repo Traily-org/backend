@@ -254,6 +254,14 @@ func TestObservationRepository_UpdateAndDelete(t *testing.T) {
 		t.Fatalf("Update(species) = %+v, %v, want marmota, pending again, still private", got, err)
 	}
 
+	if _, err := f.pool.Exec(ctx, `UPDATE observations SET validation_status = 'validated' WHERE id = $1`, o.ID); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	got, err = f.repo.Update(ctx, o.ID, &f.marmota, nil)
+	if err != nil || got.ValidationStatus != observation.StatusValidated {
+		t.Fatalf("Update(same species) = %+v, %v, want still validated", got, err)
+	}
+
 	if _, err := f.repo.Update(ctx, "00000000-0000-0000-0000-000000000000", nil, &private); !errors.Is(err, observation.ErrNotFound) {
 		t.Fatalf("Update(missing) error = %v", err)
 	}
