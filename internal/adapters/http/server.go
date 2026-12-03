@@ -69,6 +69,16 @@ type SpeciesRoutes interface {
 	Get(c *gin.Context)
 }
 
+// ObservationRoutes are the /observations endpoints and
+// GET /users/me/observations.
+type ObservationRoutes interface {
+	Create(c *gin.Context)
+	Get(c *gin.Context)
+	ListMine(c *gin.Context)
+	Update(c *gin.Context)
+	Delete(c *gin.Context)
+}
+
 // Deps are the handlers and middlewares the server is built from.
 type Deps struct {
 	Users UserRoutes
@@ -84,6 +94,9 @@ type Deps struct {
 	Trails TrailRoutes
 	// Species serves /species. Nil leaves those routes out.
 	Species SpeciesRoutes
+	// Observations serves /observations and GET /users/me/observations. Nil
+	// leaves those routes out.
+	Observations ObservationRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
 	ReportRateLimit gin.HandlerFunc
 	// Authenticate rejects requests without a valid access token.
@@ -133,6 +146,9 @@ func NewServer(deps Deps) (*Server, error) {
 	}
 	if deps.Species != nil && deps.Authenticate == nil {
 		return nil, errors.New("species routes need Authenticate")
+	}
+	if deps.Observations != nil && deps.Authenticate == nil {
+		return nil, errors.New("observation routes need Authenticate")
 	}
 
 	router := gin.New()
@@ -201,6 +217,15 @@ func (s *Server) registerRoutes() {
 		trails.GET("", d.Trails.ListByUser)
 		trails.POST("", middleware.MaxBodyBytes(maxTrailBodyBytes), d.Trails.Create)
 		trails.GET("/:id", d.Trails.Get)
+	}
+
+	if d.Observations != nil {
+		activeUsers.GET("/me/observations", d.Observations.ListMine)
+		observations := v1.Group("/observations", d.Authenticate, orNext(d.RejectBanned))
+		observations.POST("", d.Observations.Create)
+		observations.GET("/:id", d.Observations.Get)
+		observations.PATCH("/:id", d.Observations.Update)
+		observations.DELETE("/:id", d.Observations.Delete)
 	}
 
 	if d.Species != nil {
