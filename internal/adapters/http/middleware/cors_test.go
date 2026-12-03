@@ -28,6 +28,9 @@ func TestCORS_AllowedOrigin_GetsHeader(t *testing.T) {
 	if rec.Code != nethttp.StatusOK || rec.Header().Get("Access-Control-Allow-Origin") != webOrigin {
 		t.Errorf("status = %d, allow-origin = %q", rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
 	}
+	if got := rec.Header().Get("Access-Control-Expose-Headers"); got != "Retry-After" {
+		t.Errorf("expose-headers = %q, want Retry-After readable after a 429", got)
+	}
 }
 
 func TestCORS_Preflight_Returns204WithMethodsAndHeaders(t *testing.T) {
