@@ -24,6 +24,8 @@ type fakeUserService struct {
 	getFn    func(ctx context.Context, id string) (user.User, error)
 	updateFn func(ctx context.Context, u user.User, currentPassword string) (user.User, error)
 	deleteFn func(ctx context.Context, id string) error
+	// appearanceFn answers UpdateAppearance.
+	appearanceFn func(ctx context.Context, id string, a user.Appearance) (user.User, error)
 }
 
 func (f *fakeUserService) Get(ctx context.Context, id string) (user.User, error) {
@@ -32,6 +34,10 @@ func (f *fakeUserService) Get(ctx context.Context, id string) (user.User, error)
 
 func (f *fakeUserService) UpdateProfile(ctx context.Context, u user.User, currentPassword string) (user.User, error) {
 	return f.updateFn(ctx, u, currentPassword)
+}
+
+func (f *fakeUserService) UpdateAppearance(ctx context.Context, id string, a user.Appearance) (user.User, error) {
+	return f.appearanceFn(ctx, id, a)
 }
 
 func (f *fakeUserService) Delete(ctx context.Context, id string) error {
@@ -504,5 +510,135 @@ func TestServer_HandlerPanics_Returns500Envelope(t *testing.T) {
 	assertError(t, rec, env, nethttp.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
 	if strings.Contains(rec.Body.String(), "secret") {
 		t.Errorf("body leaks panic value: %s", rec.Body.String())
+	}
+}
+
+func TestUserHandler_UpdateMyAppearance_ValidPayload_Returns200AndPassesFields(t *testing.T) {
+	var got user.Appearance
+	svc := &fakeUserService{appearanceFn: func(_ context.Context, id string, a user.Appearance) (user.User, error) {
+		if id != "u-1" {
+			t.Errorf("id = %q, want u-1", id)
+		}
+		got = a
+		u := sampleUser
+		u.Appearance = a
+		return u, nil
+	}}
+
+	rec, env := serve(t, svc, request{
+		method: nethttp.MethodPut,
+		path:   "/api/v1/users/me/appearance",
+		userID: "u-1",
+		body:   `{"banner_color":"sunset","banner_pattern":"trees","avatar_icon":"bird","featured_stats":["points","species"],"sections":["species"]}`,
+	})
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	if got.BannerColor != "sunset" || got.BannerPattern != "trees" || got.AvatarIcon == nil || *got.AvatarIcon != "bird" {
+		t.Errorf("service received %+v", got)
+	}
+	appearance, ok := decodeData(t, env)["appearance"].(map[string]any)
+	if !ok {
+		t.Fatalf("data.appearance missing in %s", env.Data)
+	}
+	if appearance["banner_color"] != "sunset" || appearance["avatar_icon"] != "bird" {
+		t.Errorf("data.appearance = %v", appearance)
+	}
+	if stats, _ := appearance["featured_stats"].([]any); len(stats) != 2 {
+		t.Errorf("data.appearance.featured_stats = %v, want 2 entries", appearance["featured_stats"])
+	}
+}
+
+func TestUserHandler_UpdateMyAppearance_NoIconAndEmptyLists_PassesNilIconAndEncodesEmptyLists(t *testing.T) {
+	svc := &fakeUserService{appearanceFn: func(_ context.Context, _ string, a user.Appearance) (user.User, error) {
+		if a.AvatarIcon != nil {
+			t.Errorf("AvatarIcon = %v, want nil", *a.AvatarIcon)
+		}
+		u := sampleUser
+		u.Appearance = user.Appearance{BannerColor: a.BannerColor, BannerPattern: a.BannerPattern}
+		return u, nil
+	}}
+
+	rec, env := serve(t, svc, request{
+		method: nethttp.MethodPut,
+		path:   "/api/v1/users/me/appearance",
+		userID: "u-1",
+		body:   `{"banner_color":"night","banner_pattern":"none","featured_stats":[],"sections":[]}`,
+	})
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	appearance := decodeData(t, env)["appearance"].(map[string]any)
+	if _, ok := appearance["avatar_icon"]; ok {
+		t.Error("avatar_icon must be omitted when unset")
+	}
+	for _, k := range []string{"featured_stats", "sections"} {
+		if list, ok := appearance[k].([]any); !ok || len(list) != 0 {
+			t.Errorf("data.appearance.%s = %v, want []", k, appearance[k])
+		}
+	}
+}
+
+func TestUserHandler_UpdateMyAppearance_MissingFields_Returns400(t *testing.T) {
+	svc := &fakeUserService{appearanceFn: func(context.Context, string, user.Appearance) (user.User, error) {
+		t.Fatal("service must not be called")
+		return user.User{}, nil
+	}}
+
+	rec, env := serve(t, svc, request{
+		method: nethttp.MethodPut,
+		path:   "/api/v1/users/me/appearance",
+		userID: "u-1",
+		body:   `{"banner_pattern":"none"}`,
+	})
+
+	assertError(t, rec, env, nethttp.StatusBadRequest, "VALIDATION_ERROR", "")
+}
+
+func TestUserHandler_UpdateMyAppearance_DomainRejectsValue_Returns400(t *testing.T) {
+	svc := &fakeUserService{appearanceFn: func(_ context.Context, _ string, a user.Appearance) (user.User, error) {
+		return user.User{}, a.Validate()
+	}}
+
+	rec, env := serve(t, svc, request{
+		method: nethttp.MethodPut,
+		path:   "/api/v1/users/me/appearance",
+		userID: "u-1",
+		body:   `{"banner_color":"pink","banner_pattern":"none","featured_stats":[],"sections":[]}`,
+	})
+
+	assertError(t, rec, env, nethttp.StatusBadRequest, "VALIDATION_ERROR", "")
+	if !strings.HasPrefix(env.Error.Message, "banner_color:") {
+		t.Errorf("error.message = %q, want it to name banner_color", env.Error.Message)
+	}
+}
+
+func TestUserHandler_UpdateMyAppearance_NoAuthenticatedUser_Returns401(t *testing.T) {
+	rec, env := serve(t, &fakeUserService{}, request{
+		method: nethttp.MethodPut,
+		path:   "/api/v1/users/me/appearance",
+		body:   `{"banner_color":"night","banner_pattern":"none","featured_stats":[],"sections":[]}`,
+	})
+
+	assertError(t, rec, env, nethttp.StatusUnauthorized, "UNAUTHORIZED", "")
+}
+
+func TestUserHandler_Get_PublicProfile_IncludesAppearance(t *testing.T) {
+	svc := &fakeUserService{getFn: func(context.Context, string) (user.User, error) {
+		u := sampleUser
+		u.Appearance = user.DefaultAppearance()
+		return u, nil
+	}}
+
+	rec, env := serve(t, svc, request{method: nethttp.MethodGet, path: "/api/v1/users/u-1", userID: "u-2"})
+
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	appearance, ok := decodeData(t, env)["appearance"].(map[string]any)
+	if !ok || appearance["banner_color"] != "forest" {
+		t.Errorf("data.appearance = %v, want the default appearance", appearance)
 	}
 }

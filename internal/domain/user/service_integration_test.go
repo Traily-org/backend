@@ -5,6 +5,7 @@ package user_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -382,5 +383,71 @@ func TestService_Create_EmailDifferingByCase_ReturnsErrEmailTaken(t *testing.T) 
 
 	if _, err := service.Create(ctx, user.User{Email: "GRACE@example.com", Password: "supersecret", Name: "Grace 2"}); !errors.Is(err, user.ErrEmailTaken) {
 		t.Fatalf("second Create() error = %v, want %v", err, user.ErrEmailTaken)
+	}
+}
+
+func TestService_Appearance_DefaultsThenRoundTrip(t *testing.T) {
+	service := newTestService(t)
+	ctx := context.Background()
+
+	created, err := service.Create(ctx, user.User{
+		Email:    "appearance@example.com",
+		Password: "supersecret",
+		Name:     "Ada",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if !reflect.DeepEqual(created.Appearance, user.DefaultAppearance()) {
+		t.Fatalf("new user appearance = %+v, want the default %+v", created.Appearance, user.DefaultAppearance())
+	}
+
+	icon := "fire"
+	want := user.Appearance{
+		BannerColor:   "night",
+		BannerPattern: "contours",
+		AvatarIcon:    &icon,
+		FeaturedStats: []string{"points", "elevation"},
+		Sections:      []string{"species", "highlights"},
+	}
+	if _, err := service.UpdateAppearance(ctx, created.ID, want); err != nil {
+		t.Fatalf("UpdateAppearance() error = %v", err)
+	}
+
+	fetched, err := service.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if !reflect.DeepEqual(fetched.Appearance, want) {
+		t.Fatalf("stored appearance = %+v, want %+v", fetched.Appearance, want)
+	}
+
+	// Saving the personal information leaves the appearance as it is.
+	fetched.Name = "Ada L."
+	updated, err := service.UpdateProfile(ctx, fetched, "")
+	if err != nil {
+		t.Fatalf("UpdateProfile() error = %v", err)
+	}
+	if !reflect.DeepEqual(updated.Appearance, want) {
+		t.Fatalf("appearance after UpdateProfile = %+v, want %+v", updated.Appearance, want)
+	}
+
+	// Empty lists hide everything, and stay empty rather than null.
+	empty := user.Appearance{BannerColor: "lake", BannerPattern: "none", FeaturedStats: []string{}, Sections: []string{}}
+	cleared, err := service.UpdateAppearance(ctx, created.ID, empty)
+	if err != nil {
+		t.Fatalf("UpdateAppearance(empty) error = %v", err)
+	}
+	if cleared.Appearance.AvatarIcon != nil || len(cleared.Appearance.FeaturedStats) != 0 || len(cleared.Appearance.Sections) != 0 {
+		t.Fatalf("cleared appearance = %+v", cleared.Appearance)
+	}
+}
+
+func TestService_UpdateAppearance_UnknownUser(t *testing.T) {
+	service := newTestService(t)
+
+	_, err := service.UpdateAppearance(context.Background(), "00000000-0000-4000-8000-000000000000", user.DefaultAppearance())
+	if !errors.Is(err, user.ErrNotFound) {
+		t.Fatalf("UpdateAppearance() error = %v, want ErrNotFound", err)
 	}
 }

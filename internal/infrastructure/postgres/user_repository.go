@@ -85,6 +85,20 @@ func (r *UserRepository) Update(ctx context.Context, u user.User) (user.User, er
 	return updated, nil
 }
 
+// UpdateAppearance replaces the appearance of the user identified by id and
+// returns the updated user, or user.ErrNotFound.
+func (r *UserRepository) UpdateAppearance(ctx context.Context, id string, a user.Appearance) (user.User, error) {
+	row := r.pool.QueryRow(ctx, updateUserAppearanceQuery,
+		id, a.BannerColor, a.BannerPattern, a.AvatarIcon, a.FeaturedStats, a.Sections)
+
+	updated, err := scanUser(row)
+	if err != nil {
+		return user.User{}, mapError(err, user.ErrNotFound)
+	}
+
+	return updated, nil
+}
+
 // Delete removes the user identified by id, or returns user.ErrNotFound.
 func (r *UserRepository) Delete(ctx context.Context, id string) error {
 	tag, err := r.pool.Exec(ctx, deleteUserQuery, id)
@@ -119,6 +133,9 @@ func scanUser(row pgx.Row) (user.User, error) {
 		&u.ID, &u.Email, &u.Password, &u.Name,
 		&u.Username, &u.DisplayName, &u.AvatarURL,
 		&u.Role, &u.TotalPoints,
+		&u.Appearance.BannerColor, &u.Appearance.BannerPattern,
+		&u.Appearance.AvatarIcon, &u.Appearance.FeaturedStats,
+		&u.Appearance.Sections,
 		&u.CreatedAt, &u.UpdatedAt,
 	)
 	return u, err

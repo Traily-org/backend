@@ -154,6 +154,21 @@ func (s *Service) UpdateProfile(ctx context.Context, u User, currentPassword str
 	return updated, nil
 }
 
+// UpdateAppearance replaces the look of the profile of the user identified by
+// id. It returns a validation error when a value is not allowed.
+func (s *Service) UpdateAppearance(ctx context.Context, id string, a Appearance) (User, error) {
+	if err := a.Validate(); err != nil {
+		return User{}, err
+	}
+
+	u, err := s.repo.UpdateAppearance(ctx, id, a)
+	if err != nil {
+		return User{}, err
+	}
+
+	return withoutPassword(u), nil
+}
+
 // Delete removes the user identified by id.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)

@@ -24,6 +24,10 @@ type User struct {
 	// TotalPoints is the gamification score, maintained by the database from
 	// the user's points. It is never written by the Repository.
 	TotalPoints int
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// Appearance is the look of the profile. It is never written by
+	// Repository.Create nor Repository.Update, only by
+	// Repository.UpdateAppearance.
+	Appearance Appearance
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }

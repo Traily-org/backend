@@ -20,6 +20,7 @@ var errAuthenticationRequired = apperror.Unauthorized("authentication required")
 type userService interface {
 	Get(ctx context.Context, id string) (user.User, error)
 	UpdateProfile(ctx context.Context, u user.User, currentPassword string) (user.User, error)
+	UpdateAppearance(ctx context.Context, id string, a user.Appearance) (user.User, error)
 	Delete(ctx context.Context, id string) error
 }
 
@@ -89,6 +90,36 @@ func (h *UserHandler) UpdateMe(c *gin.Context) {
 		DisplayName: optional(req.DisplayName),
 		AvatarURL:   optional(req.AvatarURL),
 	}, req.CurrentPassword)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.JSON(c, nethttp.StatusOK, newUserResponse(u))
+}
+
+// UpdateMyAppearance handles PUT /users/me/appearance. It replaces the look
+// of the profile of the authenticated user and returns their full profile.
+func (h *UserHandler) UpdateMyAppearance(c *gin.Context) {
+	id, ok := middleware.UserID(c)
+	if !ok {
+		response.Error(c, errAuthenticationRequired)
+		return
+	}
+
+	var req updateAppearanceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BindError(c, err)
+		return
+	}
+
+	u, err := h.service.UpdateAppearance(c.Request.Context(), id, user.Appearance{
+		BannerColor:   req.BannerColor,
+		BannerPattern: req.BannerPattern,
+		AvatarIcon:    optional(req.AvatarIcon),
+		FeaturedStats: req.FeaturedStats,
+		Sections:      req.Sections,
+	})
 	if err != nil {
 		response.Error(c, err)
 		return

@@ -289,6 +289,46 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /users/me/appearance:
+    put:
+      tags: [users]
+      operationId: updateMyAppearance
+      summary: Customize my profile
+      description: |
+        Replaces the look of the authenticated user's profile, shown to
+        everyone who opens it: banner color and pattern, avatar icon (shown
+        without a profile picture; omitted, the initials are shown), the
+        statistics put forward at the top and the sections shown, in order.
+        Separate from `PUT /users/me`, so that saving the personal
+        information never clears the appearance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Appearance"
+      responses:
+        "200":
+          description: Updated profile.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /users/{id}:
     get:
       tags: [users]
@@ -1110,7 +1150,7 @@ components:
       description: |
         Full profile of a user, only shown to the user themselves. Optional
         fields are omitted when unset.
-      required: [id, email, name, role, total_points, created_at, updated_at]
+      required: [id, email, name, role, total_points, appearance, created_at, updated_at]
       properties:
         id:
           type: string
@@ -1131,6 +1171,8 @@ components:
           $ref: "#/components/schemas/Role"
         total_points:
           type: integer
+        appearance:
+          $ref: "#/components/schemas/Appearance"
         created_at:
           type: string
           format: date-time
@@ -1138,12 +1180,45 @@ components:
           type: string
           format: date-time
 
+    Appearance:
+      type: object
+      description: |
+        Look of a profile, chosen by its owner. Values are names the app
+        draws in light and dark mode, never colors nor images.
+      required: [banner_color, banner_pattern, featured_stats, sections]
+      properties:
+        banner_color:
+          type: string
+          enum: [forest, lake, sunset, alpine, heather, night]
+        banner_pattern:
+          type: string
+          enum: [none, mountains, trees, waves, contours]
+        avatar_icon:
+          type: string
+          description: Shown without a profile picture. Omitted, the initials are shown.
+          enum: [paw, leaf, tree, mountain, hiker, flower, bird, rabbit, bug, water, sun, moon, snow, fire]
+        featured_stats:
+          type: array
+          description: Statistics put forward at the top of the profile, in order.
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum: [hikes, distance, elevation, walking_time, species, points]
+        sections:
+          type: array
+          description: Sections shown on the profile, in order. A section left out is hidden.
+          uniqueItems: true
+          items:
+            type: string
+            enum: [highlights, activity, species, recent_hikes, collections]
+
     PublicUser:
       type: object
       description: |
         Profile of a user as shown to other users. Optional fields are omitted
         when unset.
-      required: [id, total_points, created_at]
+      required: [id, total_points, appearance, created_at]
       properties:
         id:
           type: string
@@ -1157,6 +1232,8 @@ components:
           format: uri
         total_points:
           type: integer
+        appearance:
+          $ref: "#/components/schemas/Appearance"
         created_at:
           type: string
           format: date-time

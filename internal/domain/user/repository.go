@@ -16,6 +16,9 @@ type Repository interface {
 	// Update replaces the editable fields of u. An empty u.Password keeps the
 	// stored password.
 	Update(ctx context.Context, u User) (User, error)
+	// UpdateAppearance replaces the appearance of the user identified by id
+	// and returns the updated user.
+	UpdateAppearance(ctx context.Context, id string, a Appearance) (User, error)
 	// Delete removes the user identified by id.
 	Delete(ctx context.Context, id string) error
 }

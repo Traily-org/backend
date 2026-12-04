@@ -50,7 +50,7 @@ type authEnvelope struct {
 var (
 	authZone      = time.FixedZone("CEST", 2*60*60)
 	authCreatedAt = time.Date(2026, 10, 29, 12, 0, 0, 0, authZone)
-	authUser      = user.User{ID: "u-1", Email: "alice@example.com", Password: "hashed-secret", Name: "Alice", Role: user.RoleUser, CreatedAt: authCreatedAt, UpdatedAt: authCreatedAt}
+	authUser      = user.User{ID: "u-1", Email: "alice@example.com", Password: "hashed-secret", Name: "Alice", Role: user.RoleUser, Appearance: user.DefaultAppearance(), CreatedAt: authCreatedAt, UpdatedAt: authCreatedAt}
 	authTokens    = auth.TokenPair{
 		AccessToken:      "access.jwt",
 		AccessExpiresAt:  time.Date(2026, 10, 29, 12, 15, 0, 0, authZone),
@@ -171,8 +171,14 @@ func TestAuthHandler_Register_ValidPayload_Returns201WithUserAndTokens(t *testin
 			"name":         "Alice",
 			"role":         "user",
 			"total_points": float64(0),
-			"created_at":   "2026-10-29T10:00:00Z",
-			"updated_at":   "2026-10-29T10:00:00Z",
+			"appearance": map[string]any{
+				"banner_color":   "forest",
+				"banner_pattern": "mountains",
+				"featured_stats": []any{"hikes", "distance", "species"},
+				"sections":       []any{"highlights", "activity", "species", "recent_hikes", "collections"},
+			},
+			"created_at": "2026-10-29T10:00:00Z",
+			"updated_at": "2026-10-29T10:00:00Z",
 		},
 		"tokens": wantTokensJSON,
 	})

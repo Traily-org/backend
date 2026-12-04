@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -18,6 +19,8 @@ type fakeRepository struct {
 	createCall int
 	// emailLookup is the email received by the last GetByEmail call.
 	emailLookup string
+	// appearanceID is the user ID received by the last UpdateAppearance call.
+	appearanceID string
 }
 
 func (f *fakeRepository) GetByID(_ context.Context, _ string) (User, error) {
@@ -55,6 +58,16 @@ func (f *fakeRepository) Update(_ context.Context, u User) (User, error) {
 	if u.Password == "" {
 		u.Password = f.stored.Password
 	}
+	return u, nil
+}
+
+func (f *fakeRepository) UpdateAppearance(_ context.Context, id string, a Appearance) (User, error) {
+	if f.err != nil {
+		return User{}, f.err
+	}
+	f.appearanceID = id
+	u := f.stored
+	u.Appearance = a
 	return u, nil
 }
 
@@ -246,7 +259,7 @@ func TestServiceAuthenticate_UnknownEmail_ReturnsErrInvalidCredentials(t *testin
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("Authenticate() error = %v, want %v", err, ErrInvalidCredentials)
 	}
-	if got != (User{}) {
+	if !reflect.DeepEqual(got, User{}) {
 		t.Fatalf("Authenticate() = %+v, want zero user", got)
 	}
 }
@@ -258,7 +271,7 @@ func TestServiceAuthenticate_WrongPassword_ReturnsErrInvalidCredentials(t *testi
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("Authenticate() error = %v, want %v", err, ErrInvalidCredentials)
 	}
-	if got != (User{}) {
+	if !reflect.DeepEqual(got, User{}) {
 		t.Fatalf("Authenticate() = %+v, want zero user", got)
 	}
 }
@@ -387,3 +400,44 @@ func TestServiceUpdateProfile_RevokeFails_ReturnsError(t *testing.T) {
 		t.Fatalf("UpdateProfile() error = %v, want %v", err, boom)
 	}
 }
+
+func TestServiceUpdateAppearance_ValidAppearance_ReturnsUserWithoutPassword(t *testing.T) {
+	repo := &fakeRepository{stored: User{ID: "u-1", Password: "hash"}}
+	a := Appearance{
+		BannerColor:   "lake",
+		BannerPattern: "waves",
+		AvatarIcon:    ptrTo("bird"),
+		FeaturedStats: []string{"points"},
+		Sections:      []string{"species", "highlights"},
+	}
+
+	got, err := NewService(repo).UpdateAppearance(context.Background(), "u-1", a)
+	if err != nil {
+		t.Fatalf("UpdateAppearance() error = %v", err)
+	}
+	if repo.appearanceID != "u-1" {
+		t.Errorf("repository id = %q, want u-1", repo.appearanceID)
+	}
+	if got.Appearance.BannerColor != "lake" || *got.Appearance.AvatarIcon != "bird" {
+		t.Errorf("appearance = %+v, want the given one", got.Appearance)
+	}
+	if got.Password != "" {
+		t.Error("UpdateAppearance must not return the password hash")
+	}
+}
+
+func TestServiceUpdateAppearance_InvalidAppearance_DoesNotWrite(t *testing.T) {
+	repo := &fakeRepository{}
+	a := DefaultAppearance()
+	a.BannerColor = "pink"
+
+	_, err := NewService(repo).UpdateAppearance(context.Background(), "u-1", a)
+	if err == nil {
+		t.Fatal("UpdateAppearance() error = nil, want a validation error")
+	}
+	if repo.appearanceID != "" {
+		t.Error("an invalid appearance must not reach the repository")
+	}
+}
+
+func ptrTo(s string) *string { return &s }

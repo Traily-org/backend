@@ -25,6 +25,7 @@ type UserRoutes interface {
 	Get(c *gin.Context)
 	GetMe(c *gin.Context)
 	UpdateMe(c *gin.Context)
+	UpdateMyAppearance(c *gin.Context)
 	DeleteMe(c *gin.Context)
 }
 
@@ -204,6 +205,7 @@ func (s *Server) registerRoutes() {
 	activeUsers := users.Group("", orNext(d.RejectBanned))
 	activeUsers.GET("/me", d.Users.GetMe)
 	activeUsers.PUT("/me", d.Users.UpdateMe)
+	activeUsers.PUT("/me/appearance", d.Users.UpdateMyAppearance)
 	activeUsers.GET("/:id", d.Users.Get)
 
 	if d.Photos != nil {
