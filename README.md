@@ -133,6 +133,57 @@ Les endpoints sont décrits en OpenAPI 3.1 dans
 `GET /api/v1/openapi.yaml`. Un test vérifie que la spec documente exactement les
 routes enregistrées : toute nouvelle route doit y être ajoutée.
 
+#### Exemples OpenAPI et Microcks
+
+Les tests du client simulent l'API avec [Microcks](https://microcks.io), à partir de
+cette spec : elle est la seule source des réponses simulées, le client n'a pas ses
+propres exemples. Microcks ne sert que les **exemples nommés** : un exemple de
+requête et un exemple de réponse qui portent le même nom forment un échange simulé.
+**Toute route ajoutée doit donc venir avec ses exemples**, sinon les tests échouent.
+
+Pour chaque opération :
+
+- un exemple pour le cas nominal, et un par erreur utile au client (404, 409…). Les
+  noms sont en `snake_case` et décrivent le cas (`lake_loop`, `unknown_trail`) ;
+- côté requête, l'exemple porte sur les paramètres (`parameters[].examples`) ou sur le
+  corps (`requestBody.content.application/json.examples`) ; côté réponse, sur
+  `responses.<status>.content.application/json.examples` ;
+- une réponse sans corps (204) nomme ses exemples dans `x-microcks-refs`. S'il n'y a
+  ni paramètre ni corps, un paramètre d'en-tête `Authorization` porte l'exemple de
+  requête (voir `DELETE /users/me`) ;
+- Microcks choisit l'exemple d'après le paramètre de chemin ou le paramètre de requête
+  obligatoire. Sinon, l'opération doit le lui dire dans `x-microcks-operation` :
+  `JSON_BODY` pour choisir d'après un champ du corps (voir `POST /auth/login`),
+  `FALLBACK` pour un filtre facultatif avec un exemple par défaut (voir `GET /species`) ;
+- un `$ref` dans la valeur d'un exemple n'est pas résolu : écrire la valeur en entier,
+  ou référencer l'exemple entier dans `components/examples`.
+
+Les tests de `openapi_examples_test.go` font échouer la CI si une opération n'a pas
+d'exemple, si un nom de requête n'a pas de réponse, ou si Microcks ne peut pas choisir.
+
+Les exemples utilisent les comptes du seed (mot de passe `traily-dev-password`) et des
+IDs fixes, pour pouvoir être rejoués sur la vraie API :
+
+| Préfixe   | Données       | Exemples                                                             |
+|-----------|---------------|----------------------------------------------------------------------|
+| `1000…`   | utilisateurs  | `…01` admin, `…02` moderator, `…03` alice, `…04` bob, `…05` charlie  |
+| `2000…`   | traces        | `…01` Boucle du lac (seed), à bob                                    |
+| `3000…`   | photos        | `…01` en attente d'envoi, `…02` envoyée, à alice                     |
+| `4000…`   | espèces       | `…01` Bellis perennis, `…02` Rupicapra rupicapra                     |
+| `5000…`   | signalements  | `…01` à `…04`, ceux du seed                                          |
+| `6000…`   | bannissements | `…01` bob                                                            |
+
+Un ID absent se note `00000000-0000-4000-8000-000000000000`.
+
+Pour voir la spec telle que Microcks la sert (Docker requis) :
+
+```sh
+task mock        # importe openapi.yaml, mock sur http://localhost:8585/rest/Traily+API/1.0.0
+task mock:stop
+```
+
+Après une modification de la spec, relancer `task mock:stop && task mock`.
+
 ### Migrations
 
 Le schéma est décrit par les fichiers SQL numérotés de `migrations/`. L'API les applique

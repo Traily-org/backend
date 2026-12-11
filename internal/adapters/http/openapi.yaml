@@ -54,6 +54,14 @@ paths:
             application/yaml:
               schema:
                 type: string
+              examples:
+                spec:
+                  summary: Start of the document; the API serves the whole file.
+                  value: |
+                    openapi: 3.1.0
+                    info:
+                      title: Traily API
+                      version: 1.0.0
 
   /auth/register:
     post:
@@ -65,12 +73,33 @@ paths:
         lowercased before being stored. Rate limited to 10 requests per minute
         per client IP.
       security: []
+      x-microcks-operation:
+        dispatcher: JSON_BODY
+        dispatcherRules: |
+          {"exp": "/email", "operator": "equals", "cases": {"alice@traily.dev": "email_taken", "not-an-email": "invalid_email", "default": "dana"}}
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/RegisterRequest"
+            examples:
+              dana:
+                summary: Any new email creates the account.
+                value:
+                  email: dana@traily.dev
+                  password: traily-dev-password
+                  name: Dana
+              email_taken:
+                value:
+                  email: alice@traily.dev
+                  password: traily-dev-password
+                  name: Alice
+              invalid_email:
+                value:
+                  email: not-an-email
+                  password: traily-dev-password
+                  name: Nobody
       responses:
         "201":
           description: Account created.
@@ -82,12 +111,44 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/AuthResponse"
+              examples:
+                dana:
+                  value:
+                    data:
+                      user:
+                        id: 10000000-0000-4000-8000-000000000006
+                        email: dana@traily.dev
+                        name: Dana
+                        role: user
+                        total_points: 0
+                        created_at: "2026-12-01T09:00:00Z"
+                        updated_at: "2026-12-01T09:00:00Z"
+                      tokens:
+                        access_token: eyJhbGciOiJIUzI1NiJ9.dana-access.signature
+                        access_expires_at: "2026-12-01T09:15:00Z"
+                        refresh_token: dana-refresh-token
+                        refresh_expires_at: "2026-12-31T09:00:00Z"
+                        token_type: Bearer
         "400":
-          $ref: "#/components/responses/ValidationError"
+          description: The request is invalid (body, parameter or value).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                invalid_email:
+                  $ref: "#/components/examples/InvalidEmail"
         "403":
           $ref: "#/components/responses/AccountBanned"
         "409":
-          $ref: "#/components/responses/Conflict"
+          description: The email is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                email_taken:
+                  $ref: "#/components/examples/EmailTaken"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -103,12 +164,27 @@ paths:
         wrong password give the same error. Rate limited to 10 requests per
         minute per client IP.
       security: []
+      x-microcks-operation:
+        dispatcher: JSON_BODY
+        dispatcherRules: |
+          {"exp": "/email", "operator": "equals", "cases": {"alice@traily.dev": "alice", "default": "invalid_credentials"}}
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/LoginRequest"
+            examples:
+              alice:
+                summary: The seeded account alice@traily.dev.
+                value:
+                  email: alice@traily.dev
+                  password: traily-dev-password
+              invalid_credentials:
+                summary: Any other email is refused.
+                value:
+                  email: nobody@traily.dev
+                  password: wrong-password
       responses:
         "200":
           description: Logged in.
@@ -120,10 +196,39 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/AuthResponse"
+              examples:
+                alice:
+                  value:
+                    data:
+                      user:
+                        id: 10000000-0000-4000-8000-000000000003
+                        email: alice@traily.dev
+                        name: Alice
+                        username: alice
+                        role: user
+                        total_points: 0
+                        created_at: "2026-12-01T09:00:00Z"
+                        updated_at: "2026-12-01T09:00:00Z"
+                      tokens:
+                        access_token: eyJhbGciOiJIUzI1NiJ9.alice-access.signature
+                        access_expires_at: "2026-12-01T09:15:00Z"
+                        refresh_token: alice-refresh-token
+                        refresh_expires_at: "2026-12-31T09:00:00Z"
+                        token_type: Bearer
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          description: The email or the password is wrong.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                invalid_credentials:
+                  value:
+                    error:
+                      code: UNAUTHORIZED
+                      message: invalid email or password
         "403":
           $ref: "#/components/responses/AccountBanned"
         "429":
@@ -142,12 +247,24 @@ paths:
         revokes every session of the user. Rate limited to 60 requests per
         minute per client IP.
       security: []
+      x-microcks-operation:
+        dispatcher: JSON_BODY
+        dispatcherRules: |
+          {"exp": "/refresh_token", "operator": "equals", "cases": {"revoked-refresh-token": "revoked", "default": "rotated"}}
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/RefreshTokenRequest"
+            examples:
+              rotated:
+                summary: Any other refresh token gets a new pair.
+                value:
+                  refresh_token: alice-refresh-token
+              revoked:
+                value:
+                  refresh_token: revoked-refresh-token
       responses:
         "200":
           description: New token pair.
@@ -159,10 +276,30 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/RefreshResponse"
+              examples:
+                rotated:
+                  value:
+                    data:
+                      tokens:
+                        access_token: eyJhbGciOiJIUzI1NiJ9.alice-access-2.signature
+                        access_expires_at: "2026-12-01T09:30:00Z"
+                        refresh_token: alice-refresh-token-2
+                        refresh_expires_at: "2026-12-31T09:15:00Z"
+                        token_type: Bearer
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          description: The refresh token is unknown, expired or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                revoked:
+                  value:
+                    error:
+                      code: UNAUTHORIZED
+                      message: invalid or expired refresh token
         "403":
           $ref: "#/components/responses/AccountBanned"
         "429":
@@ -186,9 +323,14 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/RefreshTokenRequest"
+            examples:
+              logged_out:
+                value:
+                  refresh_token: alice-refresh-token
       responses:
         "204":
           description: Logged out.
+          x-microcks-refs: [logged_out]
         "400":
           $ref: "#/components/responses/ValidationError"
         "429":
@@ -213,6 +355,18 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/User"
+              examples:
+                alice:
+                  value:
+                    data:
+                      id: 10000000-0000-4000-8000-000000000003
+                      email: alice@traily.dev
+                      name: Alice
+                      username: alice
+                      role: user
+                      total_points: 0
+                      created_at: "2026-12-01T09:00:00Z"
+                      updated_at: "2026-12-01T09:00:00Z"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -231,12 +385,29 @@ paths:
         password when omitted. Changing the email or the password requires
         `current_password`. Changing the password revokes every session of
         the user.
+      x-microcks-operation:
+        dispatcher: JSON_BODY
+        dispatcherRules: |
+          {"exp": "/current_password", "operator": "equals", "cases": {"wrong-password": "wrong_current_password", "default": "renamed"}}
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateUserRequest"
+            examples:
+              renamed:
+                summary: Any body without current_password "wrong-password" succeeds.
+                value:
+                  email: alice@traily.dev
+                  name: Alice Martin
+                  username: alice
+                  display_name: Alice M.
+              wrong_current_password:
+                value:
+                  email: alice.martin@traily.dev
+                  name: Alice
+                  current_password: wrong-password
       responses:
         "200":
           description: Updated profile.
@@ -248,6 +419,19 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/User"
+              examples:
+                renamed:
+                  value:
+                    data:
+                      id: 10000000-0000-4000-8000-000000000003
+                      email: alice@traily.dev
+                      name: Alice Martin
+                      username: alice
+                      display_name: Alice M.
+                      role: user
+                      total_points: 0
+                      created_at: "2026-12-01T09:00:00Z"
+                      updated_at: "2026-12-01T10:00:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -260,10 +444,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                error:
-                  code: FORBIDDEN
-                  message: current password is incorrect
+              examples:
+                wrong_current_password:
+                  value:
+                    error:
+                      code: FORBIDDEN
+                      message: current password is incorrect
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -277,9 +463,21 @@ paths:
       description: |
         Deletes the authenticated user. Allowed while banned (right to
         erasure); a banned email address still cannot sign up again.
+      # OpenAPI tools ignore an Authorization header parameter (security
+      # describes it). Microcks reads it: without a request example, it cannot
+      # pair the 204, which has no body to carry the example.
+      parameters:
+        - name: Authorization
+          in: header
+          schema:
+            type: string
+          examples:
+            deleted:
+              value: Bearer eyJhbGciOiJIUzI1NiJ9.alice-access.signature
       responses:
         "204":
           description: Account deleted.
+          x-microcks-refs: [deleted]
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -302,6 +500,11 @@ paths:
           schema:
             type: string
             format: uuid
+          examples:
+            bob:
+              value: 10000000-0000-4000-8000-000000000004
+            unknown_user:
+              value: 00000000-0000-4000-8000-000000000000
       responses:
         "200":
           description: Public profile.
@@ -313,6 +516,14 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/PublicUser"
+              examples:
+                bob:
+                  value:
+                    data:
+                      id: 10000000-0000-4000-8000-000000000004
+                      username: bob
+                      total_points: 0
+                      created_at: "2026-12-01T09:00:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -320,7 +531,14 @@ paths:
         "403":
           $ref: "#/components/responses/AccountBanned"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: The user does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                unknown_user:
+                  $ref: "#/components/examples/UserNotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -339,6 +557,11 @@ paths:
           schema:
             type: string
             format: uuid
+          examples:
+            bob:
+              value: 10000000-0000-4000-8000-000000000004
+            alice_no_trails:
+              value: 10000000-0000-4000-8000-000000000003
       responses:
         "200":
           description: Trails of the user, possibly empty.
@@ -352,6 +575,29 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Trail"
+              examples:
+                bob:
+                  value:
+                    data:
+                      - id: 20000000-0000-4000-8000-000000000001
+                        user_id: 10000000-0000-4000-8000-000000000004
+                        name: Boucle du lac (seed)
+                        description: Parcours d'exemple pour le développement
+                        difficulty: moderate
+                        distance_meters: 4200
+                        elevation_gain_meters: 180
+                        elevation_loss_meters: 180
+                        estimated_duration_seconds: null
+                        path:
+                          type: LineString
+                          coordinates: [[2.2945, 48.8584], [2.299, 48.86], [2.301, 48.857]]
+                        is_official: false
+                        is_published: true
+                        created_at: "2026-12-01T09:00:00Z"
+                        updated_at: "2026-12-01T09:00:00Z"
+                alice_no_trails:
+                  value:
+                    data: []
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -375,6 +621,19 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateTrailRequest"
+            examples:
+              semnoz:
+                value:
+                  name: Tour du Semnoz
+                  description: null
+                  difficulty: moderate
+                  distance_meters: 11240
+                  elevation_gain_meters: 619.6
+                  elevation_loss_meters: 620
+                  estimated_duration_seconds: 14430
+                  path:
+                    type: LineString
+                    coordinates: [[6.03, 45.75, 1200], [6.04, 45.76, 1350], [6.05, 45.77, 1690]]
       responses:
         "201":
           description: Trail saved.
@@ -386,6 +645,26 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Trail"
+              examples:
+                semnoz:
+                  value:
+                    data:
+                      id: 20000000-0000-4000-8000-000000000002
+                      user_id: 10000000-0000-4000-8000-000000000003
+                      name: Tour du Semnoz
+                      description: null
+                      difficulty: moderate
+                      distance_meters: 11240
+                      elevation_gain_meters: 619.6
+                      elevation_loss_meters: 620
+                      estimated_duration_seconds: 14430
+                      path:
+                        type: LineString
+                        coordinates: [[6.03, 45.75], [6.04, 45.76], [6.05, 45.77]]
+                      is_official: false
+                      is_published: true
+                      created_at: "2026-12-01T10:00:00Z"
+                      updated_at: "2026-12-01T10:00:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -420,6 +699,11 @@ paths:
           schema:
             type: string
             format: uuid
+          examples:
+            lake_loop:
+              value: 20000000-0000-4000-8000-000000000001
+            unknown_trail:
+              value: 00000000-0000-4000-8000-000000000000
       responses:
         "200":
           description: The trail.
@@ -431,6 +715,26 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Trail"
+              examples:
+                lake_loop:
+                  value:
+                    data:
+                      id: 20000000-0000-4000-8000-000000000001
+                      user_id: 10000000-0000-4000-8000-000000000004
+                      name: Boucle du lac (seed)
+                      description: Parcours d'exemple pour le développement
+                      difficulty: moderate
+                      distance_meters: 4200
+                      elevation_gain_meters: 180
+                      elevation_loss_meters: 180
+                      estimated_duration_seconds: null
+                      path:
+                        type: LineString
+                        coordinates: [[2.2945, 48.8584], [2.299, 48.86], [2.301, 48.857]]
+                      is_official: false
+                      is_published: true
+                      created_at: "2026-12-01T09:00:00Z"
+                      updated_at: "2026-12-01T09:00:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -438,7 +742,17 @@ paths:
         "403":
           $ref: "#/components/responses/AccountBanned"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: The trail does not exist, or is unpublished and not yours.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                unknown_trail:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: trail not found
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -460,6 +774,11 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/RequestPhotoUploadRequest"
+            examples:
+              jpeg:
+                value:
+                  content_type: image/jpeg
+                  size_bytes: 2483120
       responses:
         "201":
           description: Pending photo and its upload request.
@@ -471,6 +790,23 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/PhotoUpload"
+              examples:
+                jpeg:
+                  value:
+                    data:
+                      photo:
+                        id: 30000000-0000-4000-8000-000000000003
+                        user_id: 10000000-0000-4000-8000-000000000003
+                        storage_key: photos/10000000-0000-4000-8000-000000000003/30000000-0000-4000-8000-000000000003.jpg
+                        confirmed_at: null
+                        created_at: "2026-12-01T10:00:00Z"
+                      upload:
+                        method: PUT
+                        url: http://localhost:3900/traily/photos/10000000-0000-4000-8000-000000000003/30000000-0000-4000-8000-000000000003.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=example
+                        headers:
+                          Content-Type: image/jpeg
+                          Content-Length: "2483120"
+                        expires_at: "2026-12-01T10:15:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -499,6 +835,13 @@ paths:
           schema:
             type: string
             format: uuid
+          examples:
+            identified:
+              value: 30000000-0000-4000-8000-000000000002
+            not_uploaded:
+              value: 30000000-0000-4000-8000-000000000001
+            unknown_photo:
+              value: 00000000-0000-4000-8000-000000000000
       responses:
         "200":
           description: Confirmed photo, with its species identification.
@@ -510,6 +853,28 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/ConfirmedPhoto"
+              examples:
+                identified:
+                  value:
+                    data:
+                      id: 30000000-0000-4000-8000-000000000002
+                      user_id: 10000000-0000-4000-8000-000000000003
+                      storage_key: photos/10000000-0000-4000-8000-000000000003/30000000-0000-4000-8000-000000000002.jpg
+                      confirmed_at: "2026-12-01T10:05:00Z"
+                      created_at: "2026-12-01T10:00:00Z"
+                      identification:
+                        species: Bellis perennis
+                        common_name: Pâquerette vivace
+                        confidence: 0.93
+                        abstained: false
+                        abstain_reason: null
+                        alternatives:
+                          - species: Bellis perennis
+                            common_name: Pâquerette vivace
+                            score: 0.93
+                          - species: Leucanthemum vulgare
+                            common_name: Marguerite commune
+                            score: 0.04
         "400":
           description: |
             Invalid identifier, or the stored file is not a supported image
@@ -527,17 +892,29 @@ paths:
         "403":
           $ref: "#/components/responses/AccountBanned"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: The photo does not exist or belongs to another user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                unknown_photo:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: photo not found
         "409":
           description: The file has not been uploaded yet.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                error:
-                  code: CONFLICT
-                  message: photo has not been uploaded yet
+              examples:
+                not_uploaded:
+                  value:
+                    error:
+                      code: CONFLICT
+                      message: photo has not been uploaded yet
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -550,11 +927,18 @@ paths:
         Species sorted by common name, optionally filtered by category and by
         a query matching their common or scientific name (case-insensitive,
         `%` and `_` are taken literally).
+      x-microcks-operation:
+        dispatcher: FALLBACK
+        dispatcherRules: |
+          {"dispatcher": "URI_PARAMS", "dispatcherRules": "category", "fallback": "all"}
       parameters:
         - name: category
           in: query
           schema:
             $ref: "#/components/schemas/SpeciesCategory"
+          examples:
+            flora:
+              value: flora
         - name: q
           in: query
           schema:
@@ -584,6 +968,67 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/SpeciesPage"
+              examples:
+                all:
+                  summary: Without a known category filter.
+                  value:
+                    data:
+                      items:
+                        - id: 40000000-0000-4000-8000-000000000002
+                          scientific_name: Rupicapra rupicapra
+                          common_name: Chamois
+                          category: fauna
+                          taxonomy: {kingdom: Animalia, phylum: Chordata, class: Mammalia, order: Artiodactyla, family: Bovidae, genus: Rupicapra}
+                          description: Caprin des massifs montagneux, agile sur les pentes rocheuses.
+                          ethical_advice: Observer à distance aux jumelles, sans s'approcher ni le poursuivre.
+                          protection_level: concern
+                          rarity: uncommon
+                          observation_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+                          image_url: null
+                          gbif_taxon_key: 2441118
+                          inpn_cd_nom: 61119
+                          created_at: "2026-12-01T09:00:00Z"
+                          updated_at: "2026-12-01T09:00:00Z"
+                        - id: 40000000-0000-4000-8000-000000000001
+                          scientific_name: Bellis perennis
+                          common_name: Pâquerette vivace
+                          category: flora
+                          taxonomy: {kingdom: Plantae, phylum: Tracheophyta, class: Magnoliopsida, order: Asterales, family: Asteraceae, genus: Bellis}
+                          description: Petite fleur blanche à cœur jaune des pelouses et prairies.
+                          ethical_advice: Ne pas cueillir dans les espaces protégés.
+                          protection_level: none
+                          rarity: common
+                          observation_months: [2, 3, 4, 5, 6, 7, 8, 9, 10]
+                          image_url: null
+                          gbif_taxon_key: 3117424
+                          inpn_cd_nom: 85250
+                          created_at: "2026-12-01T09:00:00Z"
+                          updated_at: "2026-12-01T09:00:00Z"
+                      total: 2
+                      limit: 20
+                      offset: 0
+                flora:
+                  value:
+                    data:
+                      items:
+                        - id: 40000000-0000-4000-8000-000000000001
+                          scientific_name: Bellis perennis
+                          common_name: Pâquerette vivace
+                          category: flora
+                          taxonomy: {kingdom: Plantae, phylum: Tracheophyta, class: Magnoliopsida, order: Asterales, family: Asteraceae, genus: Bellis}
+                          description: Petite fleur blanche à cœur jaune des pelouses et prairies.
+                          ethical_advice: Ne pas cueillir dans les espaces protégés.
+                          protection_level: none
+                          rarity: common
+                          observation_months: [2, 3, 4, 5, 6, 7, 8, 9, 10]
+                          image_url: null
+                          gbif_taxon_key: 3117424
+                          inpn_cd_nom: 85250
+                          created_at: "2026-12-01T09:00:00Z"
+                          updated_at: "2026-12-01T09:00:00Z"
+                      total: 1
+                      limit: 20
+                      offset: 0
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -605,6 +1050,11 @@ paths:
           schema:
             type: string
             format: uuid
+          examples:
+            bellis:
+              value: 40000000-0000-4000-8000-000000000001
+            unknown_species:
+              value: 00000000-0000-4000-8000-000000000000
       responses:
         "200":
           description: The species.
@@ -616,6 +1066,25 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Species"
+              examples:
+                bellis:
+                  value:
+                    data:
+                      id: 40000000-0000-4000-8000-000000000001
+                      scientific_name: Bellis perennis
+                      common_name: Pâquerette vivace
+                      category: flora
+                      taxonomy: {kingdom: Plantae, phylum: Tracheophyta, class: Magnoliopsida, order: Asterales, family: Asteraceae, genus: Bellis}
+                      description: Petite fleur blanche à cœur jaune des pelouses et prairies.
+                      ethical_advice: Ne pas cueillir dans les espaces protégés.
+                      protection_level: none
+                      rarity: common
+                      observation_months: [2, 3, 4, 5, 6, 7, 8, 9, 10]
+                      image_url: null
+                      gbif_taxon_key: 3117424
+                      inpn_cd_nom: 85250
+                      created_at: "2026-12-01T09:00:00Z"
+                      updated_at: "2026-12-01T09:00:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -623,7 +1092,17 @@ paths:
         "403":
           $ref: "#/components/responses/AccountBanned"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: The species does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                unknown_species:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: species not found
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -637,12 +1116,34 @@ paths:
         A user cannot report themselves or their own content, and can have
         only one pending report per target. Rate limited to 20 requests per
         minute per client IP.
+      x-microcks-operation:
+        dispatcher: JSON_BODY
+        dispatcherRules: |
+          {"exp": "/target_id", "operator": "equals", "cases": {"20000000-0000-4000-8000-000000000001": "already_reported", "00000000-0000-4000-8000-000000000000": "unknown_target", "default": "bob_reported"}}
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateReportRequest"
+            examples:
+              bob_reported:
+                summary: Any other target is reported.
+                value:
+                  target_type: user
+                  target_id: 10000000-0000-4000-8000-000000000004
+                  reason: Insultes répétées dans ses commentaires
+              already_reported:
+                summary: Alice already reported this trail.
+                value:
+                  target_type: trail
+                  target_id: 20000000-0000-4000-8000-000000000001
+                  reason: Le tracé traverse une zone protégée interdite au public
+              unknown_target:
+                value:
+                  target_type: photo
+                  target_id: 00000000-0000-4000-8000-000000000000
+                  reason: Photo inappropriée
       responses:
         "201":
           description: Report recorded.
@@ -654,6 +1155,19 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Report"
+              examples:
+                bob_reported:
+                  value:
+                    data:
+                      id: 50000000-0000-4000-8000-000000000005
+                      reporter_id: 10000000-0000-4000-8000-000000000003
+                      target_type: user
+                      target_id: 10000000-0000-4000-8000-000000000004
+                      reason: Insultes répétées dans ses commentaires
+                      status: pending
+                      reviewed_by: null
+                      reviewed_at: null
+                      created_at: "2026-12-01T10:00:00Z"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -661,17 +1175,29 @@ paths:
         "403":
           $ref: "#/components/responses/AccountBanned"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: The reported target does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                unknown_target:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: reported target not found
         "409":
           description: The user already has a pending report on this target.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                error:
-                  code: CONFLICT
-                  message: you already have a pending report on this target
+              examples:
+                already_reported:
+                  value:
+                    error:
+                      code: CONFLICT
+                      message: you already have a pending report on this target
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -683,11 +1209,18 @@ paths:
       operationId: listReports
       summary: List reports
       description: The moderation feed. Reports come newest first.
+      x-microcks-operation:
+        dispatcher: FALLBACK
+        dispatcherRules: |
+          {"dispatcher": "URI_PARAMS", "dispatcherRules": "status", "fallback": "all"}
       parameters:
         - name: status
           in: query
           schema:
             $ref: "#/components/schemas/ReportStatus"
+          examples:
+            dismissed:
+              value: dismissed
         - name: target_type
           in: query
           schema:
@@ -716,6 +1249,67 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/ReportPage"
+              examples:
+                all:
+                  summary: Without a known status filter.
+                  value:
+                    data:
+                      items:
+                        - id: 50000000-0000-4000-8000-000000000004
+                          reporter_id: 10000000-0000-4000-8000-000000000003
+                          target_type: user
+                          target_id: 10000000-0000-4000-8000-000000000005
+                          reason: "Spam : publicités répétées dans ses contributions"
+                          status: dismissed
+                          reviewed_by: 10000000-0000-4000-8000-000000000002
+                          reviewed_at: "2026-12-01T12:00:00Z"
+                          created_at: "2026-12-01T09:04:00Z"
+                        - id: 50000000-0000-4000-8000-000000000003
+                          reporter_id: 10000000-0000-4000-8000-000000000003
+                          target_type: trail
+                          target_id: 20000000-0000-4000-8000-000000000001
+                          reason: Le tracé traverse une zone protégée interdite au public
+                          status: pending
+                          reviewed_by: null
+                          reviewed_at: null
+                          created_at: "2026-12-01T09:03:00Z"
+                        - id: 50000000-0000-4000-8000-000000000002
+                          reporter_id: 10000000-0000-4000-8000-000000000005
+                          target_type: user
+                          target_id: 10000000-0000-4000-8000-000000000004
+                          reason: Commentaires agressifs envers d'autres randonneurs
+                          status: pending
+                          reviewed_by: null
+                          reviewed_at: null
+                          created_at: "2026-12-01T09:02:00Z"
+                        - id: 50000000-0000-4000-8000-000000000001
+                          reporter_id: 10000000-0000-4000-8000-000000000004
+                          target_type: photo
+                          target_id: 30000000-0000-4000-8000-000000000001
+                          reason: Photo qui ne correspond pas à la randonnée, contenu choquant
+                          status: pending
+                          reviewed_by: null
+                          reviewed_at: null
+                          created_at: "2026-12-01T09:01:00Z"
+                      total: 4
+                      limit: 20
+                      offset: 0
+                dismissed:
+                  value:
+                    data:
+                      items:
+                        - id: 50000000-0000-4000-8000-000000000004
+                          reporter_id: 10000000-0000-4000-8000-000000000003
+                          target_type: user
+                          target_id: 10000000-0000-4000-8000-000000000005
+                          reason: "Spam : publicités répétées dans ses contributions"
+                          status: dismissed
+                          reviewed_by: 10000000-0000-4000-8000-000000000002
+                          reviewed_at: "2026-12-01T12:00:00Z"
+                          created_at: "2026-12-01T09:04:00Z"
+                      total: 1
+                      limit: 20
+                      offset: 0
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -725,14 +1319,9 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  # The id parameter is declared on each operation rather than on the path, so
+  # that each operation lists only the examples it answers.
   /moderation/users/{id}/ban:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
     post:
       tags: [moderation]
       operationId: banUser
@@ -743,12 +1332,40 @@ paths:
         The report is marked as reviewed and every session of the user is
         revoked. Only an admin can ban a moderator or an admin (otherwise
         `403 FORBIDDEN`), and nobody can ban themselves.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          examples:
+            bob:
+              value: 10000000-0000-4000-8000-000000000004
+            dismissed_report:
+              value: 10000000-0000-4000-8000-000000000005
+            unknown_user:
+              value: 00000000-0000-4000-8000-000000000000
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/BanRequest"
+            examples:
+              bob:
+                value:
+                  report_id: 50000000-0000-4000-8000-000000000002
+                  reason: Commentaires agressifs envers d'autres randonneurs
+                  expires_at: "2027-01-01T00:00:00Z"
+              dismissed_report:
+                value:
+                  report_id: 50000000-0000-4000-8000-000000000004
+                  reason: Spam
+              unknown_user:
+                value:
+                  report_id: 50000000-0000-4000-8000-000000000002
+                  reason: Commentaires agressifs
       responses:
         "201":
           description: User banned.
@@ -760,6 +1377,9 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Ban"
+              examples:
+                bob:
+                  $ref: "#/components/examples/BobBan"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -767,17 +1387,26 @@ paths:
         "403":
           $ref: "#/components/responses/ModeratorRequired"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: The user or the report does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                unknown_user:
+                  $ref: "#/components/examples/UserNotFound"
         "409":
           description: The report was dismissed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                error:
-                  code: CONFLICT
-                  message: report was dismissed
+              examples:
+                dismissed_report:
+                  value:
+                    error:
+                      code: CONFLICT
+                      message: report was dismissed
         "500":
           $ref: "#/components/responses/InternalError"
     get:
@@ -785,6 +1414,18 @@ paths:
       operationId: getBan
       summary: Get the active ban of a user
       description: Returns the active ban that ends last.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          examples:
+            bob:
+              value: 10000000-0000-4000-8000-000000000004
+            not_banned:
+              value: 10000000-0000-4000-8000-000000000005
       responses:
         "200":
           description: Active ban.
@@ -796,6 +1437,9 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Ban"
+              examples:
+                bob:
+                  $ref: "#/components/examples/BobBan"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -806,10 +1450,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                error:
-                  code: NOT_FOUND
-                  message: user is not banned
+              examples:
+                not_banned:
+                  $ref: "#/components/examples/UserNotBanned"
         "500":
           $ref: "#/components/responses/InternalError"
     delete:
@@ -817,9 +1460,22 @@ paths:
       operationId: liftBan
       summary: Lift the ban of a user
       description: Ends every active ban of the user.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          examples:
+            bob:
+              value: 10000000-0000-4000-8000-000000000004
+            not_banned:
+              value: 10000000-0000-4000-8000-000000000005
       responses:
         "204":
           description: Ban lifted.
+          x-microcks-refs: [bob]
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -830,10 +1486,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                error:
-                  code: NOT_FOUND
-                  message: user is not banned
+              examples:
+                not_banned:
+                  $ref: "#/components/examples/UserNotBanned"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -843,6 +1498,40 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+  # Examples used by several operations. Their names in the operations, not
+  # here, are what Microcks matches.
+  examples:
+    InvalidEmail:
+      value:
+        error:
+          code: VALIDATION_ERROR
+          message: "email: must be a valid email"
+    EmailTaken:
+      value:
+        error:
+          code: CONFLICT
+          message: email already taken
+    UserNotFound:
+      value:
+        error:
+          code: NOT_FOUND
+          message: user not found
+    UserNotBanned:
+      value:
+        error:
+          code: NOT_FOUND
+          message: user is not banned
+    BobBan:
+      value:
+        data:
+          id: 60000000-0000-4000-8000-000000000001
+          user_id: 10000000-0000-4000-8000-000000000004
+          report_id: 50000000-0000-4000-8000-000000000002
+          reason: Commentaires agressifs envers d'autres randonneurs
+          banned_by: 10000000-0000-4000-8000-000000000002
+          expires_at: "2027-01-01T00:00:00Z"
+          created_at: "2026-12-01T12:30:00Z"
 
   schemas:
     RegisterRequest:
