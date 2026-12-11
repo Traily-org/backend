@@ -886,6 +886,12 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/ReportTargetType"
+        - name: target_user_id
+          in: query
+          description: Filter reports targeting this user (directly or via content they authored).
+          schema:
+            type: string
+            format: uuid
         - name: limit
           in: query
           schema:
@@ -916,6 +922,103 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ModeratorRequired"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /moderation/reports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [moderation]
+      operationId: getReport
+      summary: Get a report by ID
+      description: Returns a single report for the moderation dashboard.
+      responses:
+        "200":
+          description: Report found.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ModeratorRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [moderation]
+      operationId: updateReport
+      summary: Update a report status and record a moderation decision
+      description: |
+        Available to moderators and admins. Sets the review status of a report
+        (`pending`, `reviewed` or `dismissed`). Marking a report `reviewed` or
+        `dismissed` records `reviewed_by`, `reviewed_at` and creates a
+        moderation decision in `moderation_logs` (with `action` defaulting to
+        `reject` for `reviewed` and `approve` for `dismissed`, plus optional
+        `notes`). Reopening to `pending` clears `reviewed_by` and `reviewed_at`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateReportRequest"
+      responses:
+        "200":
+          description: Report updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ModeratorRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Reopening to pending conflicts with another pending report by the same reporter on this target.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [moderation]
+      operationId: deleteReport
+      summary: Delete a report (admin only)
+      description: Permanently removes a report. Restricted to admins. Linked bans and moderation logs keep their records with `report_id` set to null.
+      responses:
+        "204":
+          description: Report deleted.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1700,9 +1803,24 @@ components:
           minLength: 1
           maxLength: 1000
 
+    UpdateReportRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/ReportStatus"
+        action:
+          type: string
+          enum: [approve, reject, delete]
+          description: Optional moderation decision recorded in moderation_logs (defaults to reject when status is reviewed, approve when status is dismissed; forbidden when status is pending).
+        notes:
+          type: string
+          maxLength: 1000
+          description: Optional moderator notes recorded in moderation_logs.
+
     Report:
       type: object
-      required: [id, reporter_id, target_type, target_id, reason, status, reviewed_by, reviewed_at, created_at]
+      required: [id, reporter_id, target_type, target_id, target_user_id, reason, status, reviewed_by, reviewed_at, created_at]
       properties:
         id:
           type: string
@@ -1715,6 +1833,10 @@ components:
         target_id:
           type: string
           format: uuid
+        target_user_id:
+          type: [string, "null"]
+          format: uuid
+          description: The reported user, or the author of the reported content. Null when the content has no author or the user was deleted.
         reason:
           type: string
         status:
@@ -1860,6 +1982,17 @@ components:
       description: |
         The user is neither a moderator nor an admin (`FORBIDDEN`), or is
         banned (`ACCOUNT_BANNED`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: FORBIDDEN
+              message: insufficient permissions
+    AdminRequired:
+      description: |
+        The user is not an admin (`FORBIDDEN`), or is banned (`ACCOUNT_BANNED`).
       content:
         application/json:
           schema:

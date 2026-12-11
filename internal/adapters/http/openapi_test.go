@@ -50,6 +50,7 @@ func newSpecServer(t *testing.T) *Server {
 		Trails:           NewTrailHandler(&fakeTrailService{}),
 		Authenticate:     deny,
 		RequireModerator: deny,
+		RequireAdmin:     deny,
 	})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)

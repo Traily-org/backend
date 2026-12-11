@@ -31,7 +31,7 @@ func TestReportRepository_Create_StoresEveryTraceabilityField(t *testing.T) {
 	target := testutil.CreateUser(t, pool)
 
 	created, err := repo.Create(context.Background(), report.Report{
-		ReporterID: reporter, TargetType: report.TargetUser, TargetID: target, Reason: "harassment",
+		ReporterID: reporter, TargetType: report.TargetUser, TargetID: target, TargetUserID: &target, Reason: "harassment",
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -42,6 +42,9 @@ func TestReportRepository_Create_StoresEveryTraceabilityField(t *testing.T) {
 	}
 	if created.ReporterID != reporter || created.TargetType != report.TargetUser || created.TargetID != target || created.Reason != "harassment" {
 		t.Errorf("Create() = %+v, want reporter, target and reason stored", created)
+	}
+	if created.TargetUserID == nil || *created.TargetUserID != target {
+		t.Errorf("TargetUserID = %v, want %s", created.TargetUserID, target)
 	}
 	if created.Status != report.StatusPending || created.ReviewedBy != nil || created.ReviewedAt != nil {
 		t.Errorf("Create() = %+v, want pending and not reviewed", created)
@@ -218,5 +221,73 @@ func TestReportService_CreatedReportIsListedImmediately(t *testing.T) {
 		ReporterID: reporter, TargetType: report.TargetUser, TargetID: reporter, Reason: "me",
 	}); !errors.Is(err, report.ErrCannotReportSelf) {
 		t.Errorf("Create(self) error = %v, want ErrCannotReportSelf", err)
+	}
+}
+
+func TestReportRepository_GetUpdateDeleteAndTargetUserFilter(t *testing.T) {
+	pool := testutil.NewPool(t)
+	repo := postgres.NewReportRepository(pool)
+	reporter := testutil.CreateUser(t, pool)
+	author := testutil.CreateUser(t, pool)
+	moderator := testutil.CreateUser(t, pool)
+	photo := insertID(t, pool, `INSERT INTO photos (user_id, storage_key) VALUES ($1, 'photos/crud.jpg') RETURNING id::text`, author)
+
+	created, err := repo.Create(context.Background(), report.Report{
+		ReporterID: reporter, TargetType: report.TargetPhoto, TargetID: photo, TargetUserID: &author, Reason: "nsfw",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	got, err := repo.Get(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if got.ID != created.ID || got.TargetUserID == nil || *got.TargetUserID != author {
+		t.Errorf("Get() = %+v, want target_user_id %s", got, author)
+	}
+
+	page, err := repo.List(context.Background(), report.Filter{TargetUserID: &author, Limit: 10})
+	if err != nil || page.Total != 1 || page.Items[0].ID != created.ID {
+		t.Fatalf("List(target_user_id) = %+v, %v, want 1 match", page, err)
+	}
+
+	updated, err := repo.Update(context.Background(), report.UpdateInput{
+		ID: created.ID, Status: report.StatusReviewed, Action: report.ActionDelete, Notes: "confirmed nsfw", ReviewedBy: moderator,
+	})
+	if err != nil {
+		t.Fatalf("Update(reviewed) error = %v", err)
+	}
+	if updated.Status != report.StatusReviewed || updated.ReviewedBy == nil || *updated.ReviewedBy != moderator || updated.ReviewedAt == nil {
+		t.Errorf("Update(reviewed) = %+v, want reviewed metadata", updated)
+	}
+
+	var action, notes string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT action::text, notes FROM moderation_logs WHERE report_id = $1`, created.ID).Scan(&action, &notes); err != nil {
+		t.Fatalf("read moderation_logs: %v", err)
+	}
+	if action != "delete" || notes != "confirmed nsfw" {
+		t.Errorf("moderation log = (%q, %q), want (delete, confirmed nsfw)", action, notes)
+	}
+
+	reopened, err := repo.Update(context.Background(), report.UpdateInput{
+		ID: created.ID, Status: report.StatusPending, ReviewedBy: moderator,
+	})
+	if err != nil {
+		t.Fatalf("Update(pending) error = %v", err)
+	}
+	if reopened.Status != report.StatusPending || reopened.ReviewedBy != nil || reopened.ReviewedAt != nil {
+		t.Errorf("Update(pending) = %+v, want cleared review metadata", reopened)
+	}
+
+	if err := repo.Delete(context.Background(), created.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if _, err := repo.Get(context.Background(), created.ID); !errors.Is(err, report.ErrNotFound) {
+		t.Errorf("Get(deleted) error = %v, want ErrNotFound", err)
+	}
+	if err := repo.Delete(context.Background(), created.ID); !errors.Is(err, report.ErrNotFound) {
+		t.Errorf("second Delete() error = %v, want ErrNotFound", err)
 	}
 }
