@@ -161,8 +161,8 @@ Pour chaque opération :
 Les tests de `openapi_examples_test.go` font échouer la CI si une opération n'a pas
 d'exemple, si un nom de requête n'a pas de réponse, ou si Microcks ne peut pas choisir.
 
-Les exemples utilisent les comptes du seed (mot de passe `traily-dev-password`) et des
-IDs fixes, pour pouvoir être rejoués sur la vraie API :
+Les exemples utilisent les comptes du seed (mot de passe `traily-dev-password`) et ses
+IDs fixes (constantes de `internal/seed/seed.go`), pour pouvoir être rejoués sur la vraie API :
 
 | Préfixe   | Données       | Exemples                                                             |
 |-----------|---------------|----------------------------------------------------------------------|
@@ -173,7 +173,11 @@ IDs fixes, pour pouvoir être rejoués sur la vraie API :
 | `5000…`   | signalements  | `…01` à `…04`, ceux du seed                                          |
 | `6000…`   | bannissements | `…01` bob                                                            |
 
-Un ID absent se note `00000000-0000-4000-8000-000000000000`.
+Un ID absent se note `00000000-0000-4000-8000-000000000000`. Les autres IDs des exemples
+(dana `1000…06`, la trace `2000…02`, les photos `3000…02` et `…03`, le signalement `5000…05`,
+le bannissement `6000…01`) sont ceux de lignes que l'exemple crée lui-même.
+`openapi_seed_test.go` fait échouer la CI si un exemple utilise un ID qui n'est ni dans le
+seed, ni dans cette liste (`createdByExamples`).
 
 Pour voir la spec telle que Microcks la sert (Docker requis) :
 
@@ -227,8 +231,8 @@ docker compose up -d db
 ### Données de démo (seeder)
 
 Pour remplir la base de dev avec des comptes (`admin`, `moderator`, `alice`, `bob`,
-`charlie` en `@traily.dev`), une photo, un parcours et des signalements à traiter
-dans le dashboard :
+`charlie` en `@traily.dev`), une photo, un parcours, deux espèces et des signalements à
+traiter dans le dashboard :
 
 ```sh
 task docker:seed
@@ -237,6 +241,12 @@ task docker:seed
 Le mot de passe de ces comptes est la constante `Password` de `internal/seed/seed.go`.
 La commande est idempotente (on peut la relancer) et refuse de tourner si
 `APP_ENV=production`.
+
+Chaque ligne du seed a un ID fixe, le même que dans les exemples de `openapi.yaml` (voir
+« Exemples OpenAPI et Microcks »). Une base seedée avant que ces IDs soient fixés a des IDs
+aléatoires, qu'on ne peut pas réécrire (les clés étrangères ne suivent pas) : le seed
+s'arrête alors avec l'erreur `database seeded before the seed IDs were fixed`. Il faut
+repartir d'une base vide, comme décrit dans « Migrations », puis relancer `task docker:seed`.
 
 ### Signalements
 

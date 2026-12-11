@@ -1836,7 +1836,7 @@ components:
         storage_key:
           type: string
           description: Key of the file in the bucket, see docs/storage.md.
-          example: photos/6f1c2c1e-3a53-4a52-9d6c-1d4d4f6a7b10/9590d8cc-5d40-40c1-9359-49772d616da6.jpg
+          example: photos/10000000-0000-4000-8000-000000000003/30000000-0000-4000-8000-000000000003.jpg
         confirmed_at:
           type: [string, "null"]
           format: date-time
