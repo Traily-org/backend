@@ -57,6 +57,7 @@ func newReportFlow(t *testing.T) *reportFlow {
 		Authenticate:     middleware.Authenticate(authService),
 		RejectBanned:     middleware.RejectBanned(bans),
 		RequireModerator: middleware.RequireRole(user.RoleModerator, user.RoleAdmin),
+		RequireAdmin:     middleware.RequireRole(user.RoleAdmin),
 	})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
@@ -125,18 +126,22 @@ func (f *reportFlow) signUp(name string, role user.Role) (id, token string) {
 	return data.User.ID, data.Tokens.AccessToken
 }
 
+type reportItem struct {
+	ID           string  `json:"id"`
+	ReporterID   string  `json:"reporter_id"`
+	TargetType   string  `json:"target_type"`
+	TargetID     string  `json:"target_id"`
+	TargetUserID *string `json:"target_user_id"`
+	Reason       string  `json:"reason"`
+	Status       string  `json:"status"`
+	ReviewedBy   *string `json:"reviewed_by"`
+	ReviewedAt   *string `json:"reviewed_at"`
+	CreatedAt    string  `json:"created_at"`
+}
+
 type reportPage struct {
-	Items []struct {
-		ID         string  `json:"id"`
-		ReporterID string  `json:"reporter_id"`
-		TargetType string  `json:"target_type"`
-		TargetID   string  `json:"target_id"`
-		Reason     string  `json:"reason"`
-		Status     string  `json:"status"`
-		ReviewedBy *string `json:"reviewed_by"`
-		CreatedAt  string  `json:"created_at"`
-	} `json:"items"`
-	Total int `json:"total"`
+	Items []reportItem `json:"items"`
+	Total int          `json:"total"`
 }
 
 func (f *reportFlow) list(token, query string) reportPage {
@@ -179,6 +184,9 @@ func TestReportFlow_HikerReports_ModeratorSeesItImmediately(t *testing.T) {
 	got := page.Items[0]
 	if got.ReporterID != hikerID || got.TargetType != "photo" || got.TargetID != photoID || got.Reason != "Contenu inapproprié" {
 		t.Errorf("report = %+v, want author, target and reason traced", got)
+	}
+	if got.TargetUserID == nil || *got.TargetUserID != authorID {
+		t.Errorf("target_user_id = %v, want photo author %s", got.TargetUserID, authorID)
 	}
 	if got.Status != "pending" || got.ReviewedBy != nil {
 		t.Errorf("report = %+v, want pending and not reviewed", got)
@@ -255,4 +263,81 @@ func (f *reportFlow) mustToken(name string) string {
 	f.t.Helper()
 	_, token := f.signUp(name, user.RoleUser)
 	return token
+}
+
+func TestReportFlow_CRUD_AndBanAfterTargetDeletion(t *testing.T) {
+	f := newReportFlow(t)
+	_, hiker := f.signUp("hiker", user.RoleUser)
+	authorID, _ := f.signUp("author", user.RoleUser)
+	modID, moderator := f.signUp("moderator", user.RoleModerator)
+	_, admin := f.signUp("admin", user.RoleAdmin)
+
+	var photoID string
+	if err := f.pool.QueryRow(context.Background(),
+		`INSERT INTO photos (user_id, storage_key) VALUES ($1, 'photos/bad.jpg') RETURNING id::text`, authorID).Scan(&photoID); err != nil {
+		t.Fatalf("create photo: %v", err)
+	}
+
+	status, env := f.call(nethttp.MethodPost, "/api/v1/reports", hiker,
+		`{"target_type":"photo","target_id":"`+photoID+`","reason":"spam"}`)
+	expectStatus(t, "create report", status, nethttp.StatusCreated)
+	var created reportItem
+	if err := json.Unmarshal(env.Data, &created); err != nil {
+		t.Fatalf("decode created report: %v", err)
+	}
+	if created.TargetUserID == nil || *created.TargetUserID != authorID {
+		t.Fatalf("created.TargetUserID = %v, want %s", created.TargetUserID, authorID)
+	}
+
+	// Get by ID.
+	status, env = f.call(nethttp.MethodGet, "/api/v1/moderation/reports/"+created.ID, moderator, "")
+	expectStatus(t, "get report by id", status, nethttp.StatusOK)
+	var fetched reportItem
+	if err := json.Unmarshal(env.Data, &fetched); err != nil {
+		t.Fatalf("decode fetched report: %v", err)
+	}
+	if fetched.ID != created.ID || fetched.TargetUserID == nil || *fetched.TargetUserID != authorID {
+		t.Fatalf("fetched = %+v, want created report with target_user_id", fetched)
+	}
+
+	// Filter paginated list by target_user_id.
+	if page := f.list(moderator, "?target_user_id="+authorID+"&limit=10&offset=0"); page.Total != 1 || page.Items[0].ID != created.ID {
+		t.Fatalf("list by target_user_id = %+v, want the photo report", page)
+	}
+
+	// Update via PUT as moderator: changes status and records moderation decision.
+	status, env = f.call(nethttp.MethodPut, "/api/v1/moderation/reports/"+created.ID, moderator,
+		`{"status":"reviewed","action":"delete","notes":"photo supprimée"}`)
+	expectStatus(t, "update report", status, nethttp.StatusOK)
+	var updated reportItem
+	if err := json.Unmarshal(env.Data, &updated); err != nil {
+		t.Fatalf("decode updated report: %v", err)
+	}
+	if updated.Status != "reviewed" || updated.ReviewedBy == nil || *updated.ReviewedBy != modID || updated.ReviewedAt == nil {
+		t.Fatalf("updated = %+v, want reviewed by %s", updated, modID)
+	}
+	var logAction, logNotes string
+	if err := f.pool.QueryRow(context.Background(),
+		`SELECT action::text, notes FROM moderation_logs WHERE report_id = $1`, created.ID).Scan(&logAction, &logNotes); err != nil {
+		t.Fatalf("read moderation_logs: %v", err)
+	}
+	if logAction != "delete" || logNotes != "photo supprimée" {
+		t.Fatalf("moderation_logs = (%q, %q), want (delete, photo supprimée)", logAction, logNotes)
+	}
+
+	// Deleting the reported photo must not break banning the author from this report.
+	if _, err := f.pool.Exec(context.Background(), `DELETE FROM photos WHERE id = $1`, photoID); err != nil {
+		t.Fatalf("delete photo: %v", err)
+	}
+	status, _ = f.call(nethttp.MethodPost, "/api/v1/moderation/users/"+authorID+"/ban", moderator,
+		`{"report_id":"`+created.ID+`","reason":"récidive"}`)
+	expectStatus(t, "ban author after photo deletion", status, nethttp.StatusCreated)
+
+	// Delete report is admin-only: moderator is forbidden, admin succeeds.
+	status, _ = f.call(nethttp.MethodDelete, "/api/v1/moderation/reports/"+created.ID, moderator, "")
+	expectStatus(t, "moderator cannot delete report", status, nethttp.StatusForbidden)
+	status, _ = f.call(nethttp.MethodDelete, "/api/v1/moderation/reports/"+created.ID, admin, "")
+	expectStatus(t, "admin deletes report", status, nethttp.StatusNoContent)
+	status, _ = f.call(nethttp.MethodGet, "/api/v1/moderation/reports/"+created.ID, admin, "")
+	expectStatus(t, "get deleted report", status, nethttp.StatusNotFound)
 }

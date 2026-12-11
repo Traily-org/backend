@@ -14,19 +14,38 @@ import (
 	"github.com/traily-org/server/internal/pkg/apperror"
 )
 
-const validTargetID = "11111111-1111-4111-8111-111111111111"
+const (
+	validTargetID     = "11111111-1111-4111-8111-111111111111"
+	validTargetUserID = "22222222-2222-4222-8222-222222222222"
+	validReportID     = "33333333-3333-4333-8333-333333333333"
+)
 
 type fakeReportService struct {
 	createFn func(ctx context.Context, in report.Input) (report.Report, error)
+	getFn    func(ctx context.Context, id string) (report.Report, error)
 	listFn   func(ctx context.Context, f report.Filter) (report.Page, error)
+	updateFn func(ctx context.Context, in report.UpdateInput) (report.Report, error)
+	deleteFn func(ctx context.Context, id string) error
 }
 
 func (f *fakeReportService) Create(ctx context.Context, in report.Input) (report.Report, error) {
 	return f.createFn(ctx, in)
 }
 
+func (f *fakeReportService) Get(ctx context.Context, id string) (report.Report, error) {
+	return f.getFn(ctx, id)
+}
+
 func (f *fakeReportService) List(ctx context.Context, flt report.Filter) (report.Page, error) {
 	return f.listFn(ctx, flt)
+}
+
+func (f *fakeReportService) Update(ctx context.Context, in report.UpdateInput) (report.Report, error) {
+	return f.updateFn(ctx, in)
+}
+
+func (f *fakeReportService) Delete(ctx context.Context, id string) error {
+	return f.deleteFn(ctx, id)
 }
 
 func serveReports(t *testing.T, svc *fakeReportService, method, path, body, userID string, role user.Role) (*httptest.ResponseRecorder, envelope) {
@@ -38,6 +57,7 @@ func serveReports(t *testing.T, svc *fakeReportService, method, path, body, user
 		Reports:          NewReportHandler(svc),
 		Authenticate:     testAuthenticateWithRole,
 		RequireModerator: middleware.RequireRole(user.RoleModerator, user.RoleAdmin),
+		RequireAdmin:     middleware.RequireRole(user.RoleAdmin),
 	})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)
@@ -67,9 +87,10 @@ func TestReportHandler_Create_Returns201WithReport(t *testing.T) {
 		if in.ReporterID != "u-1" || in.TargetType != report.TargetPhoto || in.TargetID != validTargetID || in.Reason != "nsfw" {
 			t.Errorf("Create() input = %+v", in)
 		}
+		targetUser := validTargetUserID
 		return report.Report{
 			ID: "r-1", ReporterID: in.ReporterID, TargetType: in.TargetType, TargetID: in.TargetID,
-			Reason: in.Reason, Status: report.StatusPending, CreatedAt: createdAt,
+			TargetUserID: &targetUser, Reason: in.Reason, Status: report.StatusPending, CreatedAt: createdAt,
 		}, nil
 	}}
 
@@ -81,15 +102,16 @@ func TestReportHandler_Create_Returns201WithReport(t *testing.T) {
 	}
 	got := decodeData(t, env)
 	want := map[string]any{
-		"id":          "r-1",
-		"reporter_id": "u-1",
-		"target_type": "photo",
-		"target_id":   validTargetID,
-		"reason":      "nsfw",
-		"status":      "pending",
-		"reviewed_by": nil,
-		"reviewed_at": nil,
-		"created_at":  "2026-10-29T10:00:00Z",
+		"id":             "r-1",
+		"reporter_id":    "u-1",
+		"target_type":    "photo",
+		"target_id":      validTargetID,
+		"target_user_id": validTargetUserID,
+		"reason":         "nsfw",
+		"status":         "pending",
+		"reviewed_by":    nil,
+		"reviewed_at":    nil,
+		"created_at":     "2026-10-29T10:00:00Z",
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -234,7 +256,7 @@ func TestReportHandler_List_InvalidQuery_Returns400(t *testing.T) {
 		t.Error("List() must not be called")
 		return report.Page{}, nil
 	}}
-	for _, q := range []string{"status=open", "target_type=comment", "limit=0", "limit=101", "offset=-1", "limit=abc"} {
+	for _, q := range []string{"status=open", "target_type=comment", "target_user_id=nope", "limit=0", "limit=101", "offset=-1", "limit=abc"} {
 		t.Run(q, func(t *testing.T) {
 			rec, _ := serveReports(t, svc, nethttp.MethodGet, "/api/v1/moderation/reports?"+q, "", "mod-1", user.RoleModerator)
 			if rec.Code != nethttp.StatusBadRequest {
@@ -245,12 +267,140 @@ func TestReportHandler_List_InvalidQuery_Returns400(t *testing.T) {
 }
 
 func TestNewServer_ReportsWithoutGuards_Fails(t *testing.T) {
-	_, err := NewServer(Deps{
+	if _, err := NewServer(Deps{
 		Users:   NewUserHandler(&fakeUserService{}),
 		Auth:    noopAuthRoutes{},
 		Reports: NewReportHandler(&fakeReportService{}),
-	})
-	if err == nil {
+	}); err == nil {
 		t.Error("NewServer() error = nil, want an error: report routes need their guards")
+	}
+	if _, err := NewServer(Deps{
+		Users:            NewUserHandler(&fakeUserService{}),
+		Auth:             noopAuthRoutes{},
+		Reports:          NewReportHandler(&fakeReportService{}),
+		Authenticate:     testAuthenticateWithRole,
+		RequireModerator: middleware.RequireRole(user.RoleModerator, user.RoleAdmin),
+	}); err == nil {
+		t.Error("NewServer() error = nil, want an error: report delete requires RequireAdmin")
+	}
+}
+
+func TestReportHandler_Get_ReturnsReport(t *testing.T) {
+	targetUser := validTargetUserID
+	svc := &fakeReportService{getFn: func(_ context.Context, id string) (report.Report, error) {
+		if id != validReportID {
+			t.Errorf("Get() id = %q, want %q", id, validReportID)
+		}
+		return report.Report{
+			ID: validReportID, ReporterID: "u-1", TargetType: report.TargetPhoto, TargetID: validTargetID,
+			TargetUserID: &targetUser, Reason: "nsfw", Status: report.StatusPending, CreatedAt: createdAt,
+		}, nil
+	}}
+
+	rec, env := serveReports(t, svc, nethttp.MethodGet, "/api/v1/moderation/reports/"+validReportID, "", "mod-1", user.RoleModerator)
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	got := decodeData(t, env)
+	if got["id"] != validReportID || got["target_user_id"] != validTargetUserID {
+		t.Errorf("data = %v, want id and target_user_id", got)
+	}
+}
+
+func TestReportHandler_Get_NotFoundAndAuthGuards(t *testing.T) {
+	svc := &fakeReportService{getFn: func(context.Context, string) (report.Report, error) {
+		return report.Report{}, report.ErrNotFound
+	}}
+
+	if rec, env := serveReports(t, svc, nethttp.MethodGet, "/api/v1/moderation/reports/"+validReportID, "", "mod-1", user.RoleModerator); rec.Code != nethttp.StatusNotFound || env.Error == nil || env.Error.Code != "NOT_FOUND" {
+		t.Errorf("not found = %d %+v, want 404 NOT_FOUND", rec.Code, env.Error)
+	}
+	if rec, _ := serveReports(t, svc, nethttp.MethodGet, "/api/v1/moderation/reports/"+validReportID, "", "u-1", user.RoleUser); rec.Code != nethttp.StatusForbidden {
+		t.Errorf("user status = %d, want 403", rec.Code)
+	}
+	if rec, _ := serveReports(t, svc, nethttp.MethodGet, "/api/v1/moderation/reports/"+validReportID, "", "", ""); rec.Code != nethttp.StatusUnauthorized {
+		t.Errorf("anonymous status = %d, want 401", rec.Code)
+	}
+}
+
+func TestReportHandler_Update_ReturnsUpdatedReport(t *testing.T) {
+	modID := "mod-1"
+	reviewedAt := createdAt
+	svc := &fakeReportService{updateFn: func(_ context.Context, in report.UpdateInput) (report.Report, error) {
+		if in.ID != validReportID || in.Status != report.StatusReviewed || in.Action != report.ActionDelete || in.Notes != "removed" || in.ReviewedBy != modID {
+			t.Errorf("Update() input = %+v", in)
+		}
+		return report.Report{
+			ID: in.ID, ReporterID: "u-1", TargetType: report.TargetPhoto, TargetID: validTargetID,
+			Reason: "nsfw", Status: in.Status, ReviewedBy: &modID, ReviewedAt: &reviewedAt, CreatedAt: createdAt,
+		}, nil
+	}}
+
+	rec, env := serveReports(t, svc, nethttp.MethodPut, "/api/v1/moderation/reports/"+validReportID,
+		`{"status":"reviewed","action":"delete","notes":"removed"}`, modID, user.RoleModerator)
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	got := decodeData(t, env)
+	if got["status"] != "reviewed" || got["reviewed_by"] != modID {
+		t.Errorf("data = %v, want status reviewed and reviewed_by mod-1", got)
+	}
+
+	// Admins can also update reports.
+	rec, _ = serveReports(t, svc, nethttp.MethodPut, "/api/v1/moderation/reports/"+validReportID,
+		`{"status":"reviewed","action":"delete","notes":"removed"}`, modID, user.RoleAdmin)
+	if rec.Code != nethttp.StatusOK {
+		t.Fatalf("admin status = %d, want 200", rec.Code)
+	}
+}
+
+func TestReportHandler_Update_InvalidPayloadAndGuards(t *testing.T) {
+	svc := &fakeReportService{updateFn: func(context.Context, report.UpdateInput) (report.Report, error) {
+		t.Error("Update() must not be called")
+		return report.Report{}, nil
+	}}
+
+	for name, body := range map[string]string{
+		"missing status": `{}`,
+		"unknown status": `{"status":"closed"}`,
+		"unknown action": `{"status":"reviewed","action":"ban"}`,
+		"notes too long": `{"status":"dismissed","notes":"` + strings.Repeat("a", 1001) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, _ := serveReports(t, svc, nethttp.MethodPut, "/api/v1/moderation/reports/"+validReportID, body, "mod-1", user.RoleModerator)
+			if rec.Code != nethttp.StatusBadRequest {
+				t.Errorf("status = %d, want 400", rec.Code)
+			}
+		})
+	}
+	if rec, _ := serveReports(t, svc, nethttp.MethodPut, "/api/v1/moderation/reports/"+validReportID, `{"status":"dismissed"}`, "u-1", user.RoleUser); rec.Code != nethttp.StatusForbidden {
+		t.Errorf("user status = %d, want 403", rec.Code)
+	}
+}
+
+func TestReportHandler_Delete_RestrictedToAdmins(t *testing.T) {
+	var deletedID string
+	svc := &fakeReportService{deleteFn: func(_ context.Context, id string) error {
+		deletedID = id
+		return nil
+	}}
+
+	rec, _ := serveReports(t, svc, nethttp.MethodDelete, "/api/v1/moderation/reports/"+validReportID, "", "admin-1", user.RoleAdmin)
+	if rec.Code != nethttp.StatusNoContent || deletedID != validReportID {
+		t.Fatalf("admin status = %d, deletedID = %q, want 204 and %q", rec.Code, deletedID, validReportID)
+	}
+
+	svc.deleteFn = func(context.Context, string) error { return report.ErrNotFound }
+	if rec, _ := serveReports(t, svc, nethttp.MethodDelete, "/api/v1/moderation/reports/"+validReportID, "", "admin-1", user.RoleAdmin); rec.Code != nethttp.StatusNotFound {
+		t.Errorf("admin not found status = %d, want 404", rec.Code)
+	}
+	if rec, _ := serveReports(t, svc, nethttp.MethodDelete, "/api/v1/moderation/reports/"+validReportID, "", "mod-1", user.RoleModerator); rec.Code != nethttp.StatusForbidden {
+		t.Errorf("moderator status = %d, want 403", rec.Code)
+	}
+	if rec, _ := serveReports(t, svc, nethttp.MethodDelete, "/api/v1/moderation/reports/"+validReportID, "", "u-1", user.RoleUser); rec.Code != nethttp.StatusForbidden {
+		t.Errorf("user status = %d, want 403", rec.Code)
+	}
+	if rec, _ := serveReports(t, svc, nethttp.MethodDelete, "/api/v1/moderation/reports/"+validReportID, "", "", ""); rec.Code != nethttp.StatusUnauthorized {
+		t.Errorf("anonymous status = %d, want 401", rec.Code)
 	}
 }

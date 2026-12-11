@@ -13,16 +13,20 @@ import (
 const (
 	banColumns = `id::text, user_id::text, report_id::text, reason, banned_by::text, expires_at, lifted_at, lifted_by::text, created_at`
 
-	// getReportQuery returns a report with the user it concerns: the
-	// reported user, or the author of the reported content.
+	// getReportQuery returns a report with the user it concerns: the stored
+	// target_user_id (which survives deletion of the reported content), with a
+	// fallback lookup for rows created before target_user_id was stored.
 	getReportQuery = `
 		SELECT r.id::text,
-			CASE r.target_type
-				WHEN 'user' THEN (SELECT u.id FROM users u WHERE u.id = r.target_id)
-				WHEN 'photo' THEN (SELECT p.user_id FROM photos p WHERE p.id = r.target_id)
-				WHEN 'observation' THEN (SELECT o.user_id FROM observations o WHERE o.id = r.target_id)
-				WHEN 'trail' THEN (SELECT t.user_id FROM trails t WHERE t.id = r.target_id)
-			END::text,
+			COALESCE(
+				r.target_user_id,
+				CASE r.target_type
+					WHEN 'user' THEN (SELECT u.id FROM users u WHERE u.id = r.target_id)
+					WHEN 'photo' THEN (SELECT p.user_id FROM photos p WHERE p.id = r.target_id)
+					WHEN 'observation' THEN (SELECT o.user_id FROM observations o WHERE o.id = r.target_id)
+					WHEN 'trail' THEN (SELECT t.user_id FROM trails t WHERE t.id = r.target_id)
+				END
+			)::text,
 			r.status = 'dismissed'
 		FROM reports r
 		WHERE r.id = $1`
