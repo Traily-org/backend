@@ -55,8 +55,15 @@ const (
 	// the same report about the same target. The target of a photo or trail
 	// report is looked up by its storage key or name; a user report by email.
 	insertReportQuery = `
-		INSERT INTO reports (reporter_id, target_type, target_id, reason, status, reviewed_by, reviewed_at)
-		SELECT reporter.id, $2::text::report_target, $3::uuid, $4, $5::text::report_status,
+		INSERT INTO reports (reporter_id, target_type, target_id, target_user_id, reason, status, reviewed_by, reviewed_at)
+		SELECT reporter.id, $2::text::report_target, $3::uuid,
+			CASE $2
+				WHEN 'user' THEN $3::uuid
+				WHEN 'photo' THEN (SELECT p.user_id FROM photos p WHERE p.id = $3::uuid)
+				WHEN 'observation' THEN (SELECT o.user_id FROM observations o WHERE o.id = $3::uuid)
+				WHEN 'trail' THEN (SELECT t.user_id FROM trails t WHERE t.id = $3::uuid)
+			END,
+			$4, $5::text::report_status,
 			CASE WHEN $5 = 'pending' THEN NULL ELSE moderator.id END,
 			CASE WHEN $5 = 'pending' THEN NULL ELSE now() END
 		FROM users reporter, users moderator

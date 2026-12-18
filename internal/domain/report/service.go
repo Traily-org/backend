@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// Service creates and lists reports.
+// Service creates, reads, updates, deletes and lists reports.
 type Service struct {
 	repo Repository
 }
@@ -42,12 +42,18 @@ func (s *Service) Create(ctx context.Context, in Input) (Report, error) {
 	}
 
 	return s.repo.Create(ctx, Report{
-		ReporterID: in.ReporterID,
-		TargetType: in.TargetType,
-		TargetID:   in.TargetID,
-		Reason:     reason,
-		Status:     StatusPending,
+		ReporterID:   in.ReporterID,
+		TargetType:   in.TargetType,
+		TargetID:     in.TargetID,
+		TargetUserID: author,
+		Reason:       reason,
+		Status:       StatusPending,
 	})
+}
+
+// Get returns the report identified by id, or ErrNotFound.
+func (s *Service) Get(ctx context.Context, id string) (Report, error) {
+	return s.repo.Get(ctx, id)
 }
 
 // List returns a page of reports, newest first. An out-of-range limit is
@@ -69,4 +75,39 @@ func (s *Service) List(ctx context.Context, f Filter) (Page, error) {
 		f.Offset = 0
 	}
 	return s.repo.List(ctx, f)
+}
+
+// Update changes the review status of a report and records a moderation
+// decision in moderation_logs when marking it reviewed or dismissed. If Action
+// is omitted, reviewed defaults to reject and dismissed defaults to approve.
+func (s *Service) Update(ctx context.Context, in UpdateInput) (Report, error) {
+	if !in.Status.Valid() {
+		return Report{}, ErrInvalidStatus
+	}
+	if in.Status == StatusPending {
+		if in.Action != "" {
+			return Report{}, ErrActionNotAllowedForPending
+		}
+	} else {
+		if in.Action == "" {
+			if in.Status == StatusReviewed {
+				in.Action = ActionReject
+			} else {
+				in.Action = ActionApprove
+			}
+		} else if !in.Action.Valid() {
+			return Report{}, ErrInvalidAction
+		}
+	}
+	notes := strings.TrimSpace(in.Notes)
+	if utf8.RuneCountInString(notes) > MaxNotesLength {
+		return Report{}, ErrNotesTooLong
+	}
+	in.Notes = notes
+	return s.repo.Update(ctx, in)
+}
+
+// Delete removes the report identified by id, or returns ErrNotFound.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	return s.repo.Delete(ctx, id)
 }

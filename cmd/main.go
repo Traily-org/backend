@@ -114,6 +114,7 @@ func main() {
 		Authenticate:     middleware.Authenticate(authService),
 		RejectBanned:     middleware.RejectBanned(banService),
 		RequireModerator: middleware.RequireRole(user.RoleModerator, user.RoleAdmin),
+		RequireAdmin:     middleware.RequireRole(user.RoleAdmin),
 		AuthRateLimit:    middleware.RateLimit(authRateLimitRequests, rateLimitWindow),
 		SessionRateLimit: middleware.RateLimit(sessionRateLimitRequests, rateLimitWindow),
 		TrustedProxies:   cfg.TrustedProxies,

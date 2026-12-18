@@ -11,8 +11,9 @@ import (
 // fakeRepo is an in-memory Repository. authors maps "type:id" to the author of
 // the target; a missing key means the target is not found.
 type fakeRepo struct {
-	authors map[string]*string
-	reports []Report
+	authors    map[string]*string
+	reports    []Report
+	lastUpdate UpdateInput
 }
 
 func strPtr(s string) *string { return &s }
@@ -48,6 +49,15 @@ func (f *fakeRepo) Create(_ context.Context, r Report) (Report, error) {
 	return r, nil
 }
 
+func (f *fakeRepo) Get(_ context.Context, id string) (Report, error) {
+	for _, r := range f.reports {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+	return Report{}, ErrNotFound
+}
+
 func (f *fakeRepo) List(_ context.Context, flt Filter) (Page, error) {
 	var items []Report
 	for _, r := range f.reports {
@@ -57,9 +67,44 @@ func (f *fakeRepo) List(_ context.Context, flt Filter) (Page, error) {
 		if flt.TargetType != nil && r.TargetType != *flt.TargetType {
 			continue
 		}
+		if flt.TargetUserID != nil && (r.TargetUserID == nil || *r.TargetUserID != *flt.TargetUserID) {
+			continue
+		}
 		items = append(items, r)
 	}
 	return Page{Items: items, Total: len(items), Limit: flt.Limit, Offset: flt.Offset}, nil
+}
+
+func (f *fakeRepo) Update(_ context.Context, in UpdateInput) (Report, error) {
+	f.lastUpdate = in
+	for i, r := range f.reports {
+		if r.ID != in.ID {
+			continue
+		}
+		r.Status = in.Status
+		if in.Status == StatusPending {
+			r.ReviewedBy = nil
+			r.ReviewedAt = nil
+		} else {
+			by := in.ReviewedBy
+			now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+			r.ReviewedBy = &by
+			r.ReviewedAt = &now
+		}
+		f.reports[i] = r
+		return r, nil
+	}
+	return Report{}, ErrNotFound
+}
+
+func (f *fakeRepo) Delete(_ context.Context, id string) error {
+	for i, r := range f.reports {
+		if r.ID == id {
+			f.reports = append(f.reports[:i], f.reports[i+1:]...)
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func TestService_Create_StoresTraceableReport(t *testing.T) {
@@ -81,6 +126,9 @@ func TestService_Create_StoresTraceableReport(t *testing.T) {
 	}
 	if got.ReporterID != "reporter-1" || got.TargetType != TargetPhoto || got.TargetID != "photo-1" {
 		t.Errorf("Create() = %+v, want reporter, target type and target id kept", got)
+	}
+	if got.TargetUserID == nil || *got.TargetUserID != "author-1" {
+		t.Errorf("TargetUserID = %v, want author-1", got.TargetUserID)
 	}
 	if got.Reason != "inappropriate content" {
 		t.Errorf("Reason = %q, want trimmed", got.Reason)
@@ -203,5 +251,109 @@ func TestService_List_ShowsNewReportImmediately(t *testing.T) {
 	}
 	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].TargetID != "photo-1" {
 		t.Errorf("List() = %+v, want the new report", page)
+	}
+}
+
+func TestService_Get_ReturnsReportOrNotFound(t *testing.T) {
+	svc := NewService(newFakeRepo())
+	created, err := svc.Create(context.Background(), Input{
+		ReporterID: "reporter-1", TargetType: TargetPhoto, TargetID: "photo-1", Reason: "nsfw",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	got, err := svc.Get(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if got.ID != created.ID || got.TargetUserID == nil || *got.TargetUserID != "author-1" {
+		t.Errorf("Get() = %+v, want %+v", got, created)
+	}
+
+	if _, err := svc.Get(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestService_Update_ValidatesAndUpdatesStatus(t *testing.T) {
+	repo := newFakeRepo()
+	svc := NewService(repo)
+	created, err := svc.Create(context.Background(), Input{
+		ReporterID: "reporter-1", TargetType: TargetPhoto, TargetID: "photo-1", Reason: "nsfw",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	updated, err := svc.Update(context.Background(), UpdateInput{
+		ID: created.ID, Status: StatusDismissed, Notes: "  looks fine  ", ReviewedBy: "mod-1",
+	})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if updated.Status != StatusDismissed || updated.ReviewedBy == nil || *updated.ReviewedBy != "mod-1" || updated.ReviewedAt == nil {
+		t.Errorf("Update() = %+v, want dismissed with reviewer metadata", updated)
+	}
+	if repo.lastUpdate.Action != ActionApprove || repo.lastUpdate.Notes != "looks fine" {
+		t.Errorf("lastUpdate = %+v, want default approve action and trimmed notes", repo.lastUpdate)
+	}
+
+	if _, err := svc.Update(context.Background(), UpdateInput{
+		ID: created.ID, Status: StatusReviewed, Action: ActionDelete, Notes: "removed", ReviewedBy: "mod-1",
+	}); err != nil {
+		t.Fatalf("Update(reviewed/delete) error = %v", err)
+	}
+	if repo.lastUpdate.Action != ActionDelete {
+		t.Errorf("lastUpdate.Action = %q, want delete", repo.lastUpdate.Action)
+	}
+
+	reopened, err := svc.Update(context.Background(), UpdateInput{
+		ID: created.ID, Status: StatusPending, ReviewedBy: "mod-1",
+	})
+	if err != nil {
+		t.Fatalf("Update(pending) error = %v", err)
+	}
+	if reopened.Status != StatusPending || reopened.ReviewedBy != nil || reopened.ReviewedAt != nil || repo.lastUpdate.Action != "" {
+		t.Errorf("Update(pending) = %+v, lastUpdate = %+v, want pending with cleared review metadata", reopened, repo.lastUpdate)
+	}
+}
+
+func TestService_Update_Errors(t *testing.T) {
+	svc := NewService(newFakeRepo())
+	tests := []struct {
+		name string
+		in   UpdateInput
+		want error
+	}{
+		{"invalid status", UpdateInput{ID: "r-1", Status: "open", ReviewedBy: "mod-1"}, ErrInvalidStatus},
+		{"invalid action", UpdateInput{ID: "r-1", Status: StatusReviewed, Action: "ban", ReviewedBy: "mod-1"}, ErrInvalidAction},
+		{"action on pending", UpdateInput{ID: "r-1", Status: StatusPending, Action: ActionApprove, ReviewedBy: "mod-1"}, ErrActionNotAllowedForPending},
+		{"notes too long", UpdateInput{ID: "r-1", Status: StatusReviewed, Notes: strings.Repeat("é", MaxNotesLength+1), ReviewedBy: "mod-1"}, ErrNotesTooLong},
+		{"not found", UpdateInput{ID: "missing", Status: StatusDismissed, ReviewedBy: "mod-1"}, ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := svc.Update(context.Background(), tt.in); !errors.Is(err, tt.want) {
+				t.Errorf("Update() error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestService_Delete_RemovesReportOrNotFound(t *testing.T) {
+	svc := NewService(newFakeRepo())
+	created, err := svc.Create(context.Background(), Input{
+		ReporterID: "reporter-1", TargetType: TargetPhoto, TargetID: "photo-1", Reason: "nsfw",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	if err := svc.Delete(context.Background(), created.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if err := svc.Delete(context.Background(), created.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second Delete() error = %v, want ErrNotFound", err)
 	}
 }

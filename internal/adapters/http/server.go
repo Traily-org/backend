@@ -44,10 +44,13 @@ type ModerationRoutes interface {
 }
 
 // ReportRoutes are the report endpoints: POST /reports for signed-in users
-// and GET /moderation/reports for moderators.
+// and /moderation/reports for moderators.
 type ReportRoutes interface {
 	Create(c *gin.Context)
+	Get(c *gin.Context)
 	List(c *gin.Context)
+	Update(c *gin.Context)
+	Delete(c *gin.Context)
 }
 
 // PhotoRoutes are the /photos endpoints.
@@ -108,6 +111,9 @@ type Deps struct {
 	// RequireModerator rejects authenticated users who are neither moderator
 	// nor admin. It guards /moderation and must be set with Moderation.
 	RequireModerator gin.HandlerFunc
+	// RequireAdmin rejects authenticated users who are not admin. It guards
+	// admin-only endpoints such as DELETE /moderation/reports/:id.
+	RequireAdmin gin.HandlerFunc
 	// AuthRateLimit throttles /auth/register and /auth/login, the endpoints
 	// exposed to credential guessing.
 	AuthRateLimit gin.HandlerFunc
@@ -137,6 +143,10 @@ func NewServer(deps Deps) (*Server, error) {
 		// Fail closed: the moderation and report routes must never be served
 		// unguarded.
 		return nil, errors.New("moderation and report routes need Authenticate and RequireModerator")
+	}
+	if deps.Reports != nil && deps.RequireAdmin == nil {
+		// Fail closed: report deletion is restricted to admins.
+		return nil, errors.New("report routes need RequireAdmin")
 	}
 	if deps.Photos != nil && deps.Authenticate == nil {
 		return nil, errors.New("photo routes need Authenticate")
@@ -248,6 +258,9 @@ func (s *Server) registerRoutes() {
 		}
 		if d.Reports != nil {
 			moderation.GET("/reports", d.Reports.List)
+			moderation.GET("/reports/:id", d.Reports.Get)
+			moderation.PUT("/reports/:id", d.Reports.Update)
+			moderation.DELETE("/reports/:id", d.RequireAdmin, d.Reports.Delete)
 		}
 	}
 }
