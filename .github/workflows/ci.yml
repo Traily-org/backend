@@ -88,6 +88,32 @@ jobs:
             fi
           fi
 
+  # Le client mocke l'API avec Microcks à partir des exemples de openapi.yaml :
+  # ce job vérifie que Microcks les sert tels qu'écrits (import accepté,
+  # dispatchers, $ref). Voir README.md, « Exemples OpenAPI et Microcks ».
+  mock:
+    name: Mock Microcks (exemples OpenAPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      microcks:
+        # Même version que la tâche `mock` du Taskfile.
+        image: quay.io/microcks/microcks-uber:1.16.0-native
+        ports:
+          - 8585:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Attendre Microcks
+        run: timeout 120 sh -c 'until curl -sf http://localhost:8585/api/health > /dev/null; do sleep 1; done'
+      - name: Importer openapi.yaml
+        run: curl -sfS -F file=@internal/adapters/http/openapi.yaml 'http://localhost:8585/api/artifact/upload?mainArtifact=true'
+      - name: Comparer les réponses du mock aux exemples
+        run: go test -tags=microcks -run Microcks -count=1 -v ./internal/adapters/http/
+
   integration-test:
     name: Tests d'intégration
     if: |

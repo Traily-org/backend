@@ -188,6 +188,17 @@ task mock:stop
 
 Après une modification de la spec, relancer `task mock:stop && task mock`.
 
+Pour vérifier que le mock sert chaque exemple tel qu'il est écrit (statut et corps) :
+
+```sh
+task mock && task test:mock
+```
+
+C'est le job `mock` de la CI. Il attrape ce que les tests unitaires ne voient pas : un import
+refusé par Microcks, un dispatcher qui choisit le mauvais exemple, un `$ref` non résolu. La
+version de Microcks est fixée à deux endroits, à changer ensemble : la tâche `mock` du
+Taskfile et le service du job `mock` de `.github/workflows/ci.yml`.
+
 ### Migrations
 
 Le schéma est décrit par les fichiers SQL numérotés de `migrations/`. L'API les applique

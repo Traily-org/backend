@@ -28,7 +28,7 @@ tasks:
   mock:
     desc: serve the API mock (Microcks) built from openapi.yaml on http://localhost:8585 (stop it with task mock:stop)
     vars:
-      MICROCKS_IMAGE: quay.io/microcks/microcks-uber:1.13.0-native
+      MICROCKS_IMAGE: quay.io/microcks/microcks-uber:1.16.0-native
     cmds:
       - docker run -d --rm --name traily_microcks -p 8585:8080 {{.MICROCKS_IMAGE}}
       - until curl -sf http://localhost:8585/api/health > /dev/null; do sleep 2; done
@@ -39,6 +39,11 @@ tasks:
     desc: stop the API mock
     cmds:
       - docker stop traily_microcks
+
+  test:mock:
+    desc: check that the mock answers every named example of openapi.yaml (needs task mock)
+    cmds:
+      - go test -tags=microcks -run Microcks -count=1 ./internal/adapters/http/
 
   migrate:
     desc: run pending DB migrations manually
