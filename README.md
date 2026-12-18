@@ -196,8 +196,37 @@ task mock && task test:mock
 
 C'est le job `mock` de la CI. Il attrape ce que les tests unitaires ne voient pas : un import
 refusé par Microcks, un dispatcher qui choisit le mauvais exemple, un `$ref` non résolu. La
-version de Microcks est fixée à deux endroits, à changer ensemble : la tâche `mock` du
-Taskfile et le service du job `mock` de `.github/workflows/ci.yml`.
+version de Microcks est fixée à trois endroits, à changer ensemble : la tâche `mock` du
+Taskfile, le service du job `mock` de `.github/workflows/ci.yml` et `microcksImage` dans
+`contract_integration_test.go`.
+
+#### Test de contrat
+
+Le mock ne vaut que si la vraie API répond comme ses exemples. `contract_integration_test.go`
+le vérifie : il seede une base, démarre l'API et Microcks, puis Microcks rejoue chaque
+exemple nommé sur l'API. Chaque réponse doit avoir **le statut et le Content-Type de
+l'exemple**, et un corps conforme au **schéma** du spec. Les valeurs elles-mêmes (IDs, dates)
+ne sont pas comparées.
+
+Il tourne avec les autres tests d'intégration (`task test:integration`, job `integration-test`
+de la CI). Les routes authentifiées sont appelées en tant qu'alice, celles de `/moderation`
+en tant que moderator, avec un vrai token.
+
+L'ordre compte. Toutes les opérations sont rejouées d'abord, sauf celles de
+`contractLaterSteps`, qui passent ensuite dans cet ordre parce qu'elles changent l'état :
+bannir bob, lire son bannissement, le lever, puis supprimer le compte d'alice. Une nouvelle
+route est donc testée sans toucher au test : ses exemples doivent marcher sur la base seedée.
+
+Opérations exclues (`contractExcluded`), couvertes par les tests de parcours :
+
+| Opération | Raison |
+|---|---|
+| `POST /auth/refresh` | les exemples portent des refresh tokens inventés, que la vraie API refuse |
+| `POST /photos/{id}/confirm` | l'exemple `identified` demande un fichier dans le stockage et le service d'identification |
+
+En cas d'échec, le message nomme l'opération, l'exemple et l'écart, par exemple :
+`GET /trails/{id}, example "lake_loop": required property 'cover_photo_url' not found`.
+Soit l'API a tort, soit l'exemple ou le schéma n'est plus à jour : corriger le bon côté.
 
 ### Migrations
 
