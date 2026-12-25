@@ -13,7 +13,8 @@ import (
 	"github.com/traily-org/server/internal/pkg/apperror"
 )
 
-// maxTrailBodyBytes caps the body of POST /trails. A path of 50,000 points
+// maxTrailBodyBytes caps the body of POST /trails and
+// PUT /trail-sessions/:id. A path of 50,000 points
 // with altitudes takes about 2.5 MB of JSON.
 const maxTrailBodyBytes = 5 << 20
 
@@ -82,6 +83,16 @@ type ObservationRoutes interface {
 	Delete(c *gin.Context)
 }
 
+// TrailSessionRoutes are the /trail-sessions endpoints and
+// GET /users/me/trail-sessions.
+type TrailSessionRoutes interface {
+	Save(c *gin.Context)
+	Get(c *gin.Context)
+	ListMine(c *gin.Context)
+	Update(c *gin.Context)
+	Delete(c *gin.Context)
+}
+
 // Deps are the handlers and middlewares the server is built from.
 type Deps struct {
 	Users UserRoutes
@@ -100,6 +111,9 @@ type Deps struct {
 	// Observations serves /observations and GET /users/me/observations. Nil
 	// leaves those routes out.
 	Observations ObservationRoutes
+	// TrailSessions serves /trail-sessions and GET /users/me/trail-sessions.
+	// Nil leaves those routes out.
+	TrailSessions TrailSessionRoutes
 	// ReportRateLimit throttles POST /reports. Nil means no limit.
 	ReportRateLimit gin.HandlerFunc
 	// Authenticate rejects requests without a valid access token.
@@ -159,6 +173,9 @@ func NewServer(deps Deps) (*Server, error) {
 	}
 	if deps.Observations != nil && deps.Authenticate == nil {
 		return nil, errors.New("observation routes need Authenticate")
+	}
+	if deps.TrailSessions != nil && deps.Authenticate == nil {
+		return nil, errors.New("trail session routes need Authenticate")
 	}
 
 	router := gin.New()
@@ -236,6 +253,15 @@ func (s *Server) registerRoutes() {
 		observations.GET("/:id", d.Observations.Get)
 		observations.PATCH("/:id", d.Observations.Update)
 		observations.DELETE("/:id", d.Observations.Delete)
+	}
+
+	if d.TrailSessions != nil {
+		activeUsers.GET("/me/trail-sessions", d.TrailSessions.ListMine)
+		sessions := v1.Group("/trail-sessions", d.Authenticate, orNext(d.RejectBanned))
+		sessions.PUT("/:id", middleware.MaxBodyBytes(maxTrailBodyBytes), d.TrailSessions.Save)
+		sessions.GET("/:id", d.TrailSessions.Get)
+		sessions.PATCH("/:id", d.TrailSessions.Update)
+		sessions.DELETE("/:id", d.TrailSessions.Delete)
 	}
 
 	if d.Species != nil {

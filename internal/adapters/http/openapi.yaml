@@ -31,6 +31,8 @@ tags:
       presigned URL, never through the API.
   - name: observations
     description: Species seen by hikers, for the herbarium and the bestiary.
+  - name: trail-sessions
+    description: Hikes walked by users, recorded by the phone.
   - name: species
     description: The species reference, read-only.
   - name: reports
@@ -724,6 +726,251 @@ paths:
       responses:
         "204":
           description: Observation deleted.
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/me/trail-sessions:
+    get:
+      tags: [trail-sessions]
+      operationId: listMyTrailSessions
+      summary: List my hikes
+      description: |
+        The hikes of the authenticated user, most recently started first,
+        the one in progress included. The recorded paths are left out: get
+        them one by one with `GET /trail-sessions/{id}`.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: A page of hikes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrailSessionPage"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /trail-sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: A UUID v4 chosen by the phone when the hike starts.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [trail-sessions]
+      operationId: saveTrailSession
+      summary: Start or finish a hike
+      description: |
+        Sent when the hike starts, with `started_at`, then when it ends, with
+        `ended_at` and the results. Both can be sent again after a network
+        cut without creating the hike twice, and the end alone is enough if
+        the start was lost.
+
+        A finished hike is not changed any more by this endpoint, which
+        answers it as it is stored: use `PATCH` for its note and visibility.
+        A trail that no longer exists, or that the user cannot see, is left
+        out rather than refused, so that the hike is never lost.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTrailSessionRequest"
+            examples:
+              start:
+                value:
+                  trail_id: 20000000-0000-4000-8000-000000000001
+                  started_at: "2026-12-20T09:00:00Z"
+              finish:
+                value:
+                  trail_id: 20000000-0000-4000-8000-000000000001
+                  started_at: "2026-12-20T09:00:00Z"
+                  ended_at: "2026-12-20T12:10:00Z"
+                  distance_meters: 8400.5
+                  moving_time_seconds: 9000
+                  elevation_gain_meters: 420
+                  elevation_loss_meters: 415.5
+                  path:
+                    type: LineString
+                    coordinates: [[6.1294, 45.8992], [6.1301, 45.9004]]
+                  note: Belle vue au sommet
+                  visibility: private
+      responses:
+        "200":
+          description: The hike, completed or already stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrailSession"
+              examples:
+                finish:
+                  value:
+                    data:
+                      id: 7b0c5a52-6a53-4b8e-9b59-0d5c5a0c1f11
+                      user_id: 10000000-0000-4000-8000-000000000003
+                      trail_id: 20000000-0000-4000-8000-000000000001
+                      status: finished
+                      started_at: "2026-12-20T09:00:00Z"
+                      ended_at: "2026-12-20T12:10:00Z"
+                      distance_meters: 8400.5
+                      moving_time_seconds: 9000
+                      elevation_gain_meters: 420
+                      elevation_loss_meters: 415.5
+                      note: Belle vue au sommet
+                      visibility: private
+                      created_at: "2026-12-20T09:00:02Z"
+                      updated_at: "2026-12-20T12:10:04Z"
+        "201":
+          description: The hike, created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrailSession"
+              examples:
+                start:
+                  value:
+                    data:
+                      id: 7b0c5a52-6a53-4b8e-9b59-0d5c5a0c1f11
+                      user_id: 10000000-0000-4000-8000-000000000003
+                      trail_id: 20000000-0000-4000-8000-000000000001
+                      status: in_progress
+                      started_at: "2026-12-20T09:00:00Z"
+                      ended_at: null
+                      distance_meters: null
+                      moving_time_seconds: null
+                      elevation_gain_meters: null
+                      elevation_loss_meters: null
+                      note: null
+                      visibility: private
+                      created_at: "2026-12-20T09:00:02Z"
+                      updated_at: "2026-12-20T09:00:02Z"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "409":
+          description: The ID is already the one of someone else's hike.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                error:
+                  code: CONFLICT
+                  message: trail session id is already used
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [trail-sessions]
+      operationId: getTrailSession
+      summary: Get a hike with its path
+      description: |
+        A hike is answered 404 to anyone but its owner unless it is both
+        finished and public.
+      responses:
+        "200":
+          description: The hike.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrailSessionDetail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [trail-sessions]
+      operationId: updateTrailSession
+      summary: Change the note or the visibility of a hike
+      description: The owner only. Omitted fields are left as they are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTrailSessionRequest"
+      responses:
+        "200":
+          description: The changed hike.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrailSession"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBanned"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [trail-sessions]
+      operationId: deleteTrailSession
+      summary: Delete a hike
+      description: The owner only. The observations made during the hike are kept.
+      responses:
+        "204":
+          description: Hike deleted.
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -1678,6 +1925,10 @@ components:
           type: string
           format: uuid
           description: The trail hiked, published or of the user.
+        trail_session_id:
+          type: string
+          format: uuid
+          description: The hike of the user during which the species was seen.
         observed_at:
           type: string
           format: date-time
@@ -1707,6 +1958,7 @@ components:
         - species
         - photo_id
         - trail_id
+        - trail_session_id
         - location
         - altitude_meters
         - confidence
@@ -1744,6 +1996,10 @@ components:
         trail_id:
           type: [string, "null"]
           format: uuid
+        trail_session_id:
+          type: [string, "null"]
+          format: uuid
+          description: Null outside a hike, or once the hike is deleted.
         location:
           $ref: "#/components/schemas/Location"
         altitude_meters:
@@ -1776,6 +2032,144 @@ components:
         total:
           type: integer
           description: Number of observations matching the filter.
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    SaveTrailSessionRequest:
+      type: object
+      description: The fields other than `trail_id` and `started_at` are only accepted with `ended_at`.
+      required: [started_at]
+      properties:
+        trail_id:
+          type: string
+          format: uuid
+          description: The trail followed, if any.
+        started_at:
+          type: string
+          format: date-time
+          description: At most 5 minutes in the future.
+        ended_at:
+          type: string
+          format: date-time
+          description: Finishes the hike. Not before started_at, at most 5 minutes in the future.
+        distance_meters:
+          type: number
+          minimum: 0
+          description: Required with ended_at.
+        moving_time_seconds:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: Time walked, pauses excluded. Required with ended_at.
+        elevation_gain_meters:
+          type: number
+          minimum: 0
+        elevation_loss_meters:
+          type: number
+          minimum: 0
+        path:
+          $ref: "#/components/schemas/LineString"
+        note:
+          type: string
+          maxLength: 500
+        visibility:
+          allOf:
+            - $ref: "#/components/schemas/Visibility"
+          default: private
+
+    UpdateTrailSessionRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 500
+          description: An empty note removes it.
+        visibility:
+          $ref: "#/components/schemas/Visibility"
+
+    TrailSession:
+      type: object
+      required:
+        - id
+        - user_id
+        - trail_id
+        - status
+        - started_at
+        - ended_at
+        - distance_meters
+        - moving_time_seconds
+        - elevation_gain_meters
+        - elevation_loss_meters
+        - note
+        - visibility
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        trail_id:
+          type: [string, "null"]
+          format: uuid
+          description: Null for a free hike, or once the trail is deleted.
+        status:
+          type: string
+          enum: [in_progress, finished]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        distance_meters:
+          type: [number, "null"]
+          description: Null until the hike is finished.
+        moving_time_seconds:
+          type: [integer, "null"]
+          description: Time walked, pauses excluded. Null until the hike is finished.
+        elevation_gain_meters:
+          type: [number, "null"]
+        elevation_loss_meters:
+          type: [number, "null"]
+        note:
+          type: [string, "null"]
+        visibility:
+          $ref: "#/components/schemas/Visibility"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    TrailSessionDetail:
+      allOf:
+        - $ref: "#/components/schemas/TrailSession"
+        - type: object
+          required: [path]
+          properties:
+            path:
+              description: Null when no GPS position was recorded.
+              oneOf:
+                - type: "null"
+                - $ref: "#/components/schemas/LineString"
+
+    TrailSessionPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrailSession"
+        total:
+          type: integer
+          description: Number of hikes of the user.
         limit:
           type: integer
         offset:
