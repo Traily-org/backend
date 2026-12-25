@@ -25,6 +25,9 @@ var (
 	// ErrTrailNotFound is returned when the trail does not exist or is not
 	// visible to the user.
 	ErrTrailNotFound = apperror.Validation("trail not found")
+	// ErrTrailSessionNotFound is returned when the trail session does not
+	// exist or belongs to someone else.
+	ErrTrailSessionNotFound = apperror.Validation("trail session not found")
 	// ErrInvalidLocation is returned for a position out of range.
 	ErrInvalidLocation = apperror.Validation("location must be within longitude [-180, 180] and latitude [-90, 90]")
 	// ErrInvalidConfidence is returned for a confidence outside [0, 1].

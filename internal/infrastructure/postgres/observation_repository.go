@@ -17,7 +17,7 @@ const uniqueObservationPhotoIndex = "uq_observations_photo"
 const (
 	observationColumns = `o.id::text, o.user_id::text,
 		s.id::text, s.scientific_name, s.common_name, s.category::text,
-		o.photo_id::text, o.trail_id::text,
+		o.photo_id::text, o.trail_id::text, o.trail_session_id::text,
 		ST_X(o.location), ST_Y(o.location), o.altitude_meters, o.confidence_score,
 		o.validation_status::text, o.visibility::text, o.observed_at, o.created_at, o.updated_at`
 
@@ -27,8 +27,8 @@ const (
 
 	createObservationQuery = `
 		INSERT INTO observations (user_id, species_id, photo_id, trail_id, location, altitude_meters,
-			confidence_score, visibility, observed_at)
-		VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326), $7, $8, $9::text::visibility_level, $10)
+			confidence_score, visibility, observed_at, trail_session_id)
+		VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326), $7, $8, $9::text::visibility_level, $10, $11)
 		RETURNING id::text`
 
 	// observationFilter keeps the observations of $1 whose species is of
@@ -59,6 +59,8 @@ const (
 	speciesByNameQuery = `SELECT id::text FROM species WHERE lower(scientific_name) = lower($1)`
 
 	trailVisibleQuery = `SELECT EXISTS (SELECT 1 FROM trails WHERE id = $1 AND (is_published OR user_id = $2))`
+
+	ownsTrailSessionQuery = `SELECT EXISTS (SELECT 1 FROM trail_sessions WHERE id = $1 AND user_id = $2)`
 )
 
 // ObservationRepository is the PostgreSQL implementation of
@@ -110,13 +112,23 @@ func (r *ObservationRepository) TrailVisible(ctx context.Context, trailID, userI
 	return visible, nil
 }
 
+// OwnsTrailSession reports whether the trail session exists and belongs to
+// userID.
+func (r *ObservationRepository) OwnsTrailSession(ctx context.Context, sessionID, userID string) (bool, error) {
+	var owned bool
+	if err := r.pool.QueryRow(ctx, ownsTrailSessionQuery, sessionID, userID).Scan(&owned); err != nil {
+		return false, mapError(err, observation.ErrTrailSessionNotFound)
+	}
+	return owned, nil
+}
+
 // Create stores o and returns it, or observation.ErrPhotoAlreadyObserved.
 func (r *ObservationRepository) Create(ctx context.Context, o observation.NewObservation) (observation.Observation, error) {
 	var id string
 	err := r.pool.QueryRow(ctx, createObservationQuery,
 		o.UserID, o.SpeciesID, o.PhotoID, o.TrailID,
 		o.Location.Longitude, o.Location.Latitude, o.AltitudeMeters,
-		o.Confidence, string(o.Visibility), o.ObservedAt,
+		o.Confidence, string(o.Visibility), o.ObservedAt, o.TrailSessionID,
 	).Scan(&id)
 	if isUniqueViolation(err, uniqueObservationPhotoIndex) {
 		return observation.Observation{}, observation.ErrPhotoAlreadyObserved
@@ -207,7 +219,7 @@ func scanObservation(row pgx.Row) (observation.Observation, error) {
 	err := row.Scan(
 		&o.ID, &o.UserID,
 		&speciesID, &scientific, &common, &category,
-		&o.PhotoID, &o.TrailID,
+		&o.PhotoID, &o.TrailID, &o.TrailSessionID,
 		&o.Location.Longitude, &o.Location.Latitude, &o.AltitudeMeters, &o.Confidence,
 		&status, &visibility, &observedAt, &createdAt, &updatedAt,
 	)

@@ -19,6 +19,7 @@ type fakeRepository struct {
 	photoConfirmed bool
 	speciesID      string
 	trailVisible   bool
+	sessionOwned   bool
 	observations   map[string]Observation
 	created        *NewObservation
 	updated        bool
@@ -35,6 +36,7 @@ func newFakeRepository() *fakeRepository {
 		photoConfirmed: true,
 		speciesID:      "bellis",
 		trailVisible:   true,
+		sessionOwned:   true,
 		observations: map[string]Observation{
 			"public":  {ID: "public", UserID: "alice", Visibility: VisibilityPublic},
 			"private": {ID: "private", UserID: "alice", Visibility: VisibilityPrivate},
@@ -59,6 +61,10 @@ func (f *fakeRepository) ResolveSpecies(_ context.Context, ref SpeciesRef) (stri
 
 func (f *fakeRepository) TrailVisible(context.Context, string, string) (bool, error) {
 	return f.trailVisible, nil
+}
+
+func (f *fakeRepository) OwnsTrailSession(context.Context, string, string) (bool, error) {
+	return f.sessionOwned, nil
 }
 
 func (f *fakeRepository) Create(_ context.Context, o NewObservation) (Observation, error) {
@@ -303,5 +309,24 @@ func TestService_Delete(t *testing.T) {
 	}
 	if err := newTestService(repo).Delete(context.Background(), "alice", "public"); err != nil || repo.deleted != "public" {
 		t.Fatalf("Delete(alice) error = %v, deleted %q", err, repo.deleted)
+	}
+}
+
+func TestService_Create_TrailSession(t *testing.T) {
+	repo := newFakeRepository()
+	in := validInput()
+	in.TrailSessionID = ptr("hike")
+
+	if _, err := newTestService(repo).Create(context.Background(), in); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if repo.created.TrailSessionID == nil || *repo.created.TrailSessionID != "hike" {
+		t.Fatalf("trail session = %v, want hike", repo.created.TrailSessionID)
+	}
+
+	repo = newFakeRepository()
+	repo.sessionOwned = false
+	if _, err := newTestService(repo).Create(context.Background(), in); !errors.Is(err, ErrTrailSessionNotFound) || repo.created != nil {
+		t.Fatalf("Create() error = %v, want ErrTrailSessionNotFound", err)
 	}
 }
