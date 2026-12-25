@@ -566,3 +566,49 @@ func TestDown_EmptyDatabase_HasNothingToRevert(t *testing.T) {
 		t.Fatalf("Down() error = %v, want %v", err, migrations.ErrNothingToRevert)
 	}
 }
+
+func TestTrailSessionsRecording_KeepsExistingSessions(t *testing.T) {
+	pool := testutil.NewEmptyDatabase(t)
+	ctx := context.Background()
+	const name = "035_trail_sessions_recording.sql"
+	applyBefore(t, pool, name)
+	userID := testutil.CreateUser(t, pool)
+	insert := func(isPrivate bool) string {
+		var id string
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO trail_sessions (user_id, recorded_path, is_private)
+			VALUES ($1, ST_GeomFromText('LINESTRING(6 45, 6.1 45.1)', 4326), $2)
+			RETURNING id::text`, userID, isPrivate).Scan(&id); err != nil {
+			t.Fatalf("insert session: %v", err)
+		}
+		return id
+	}
+	private, public := insert(true), insert(false)
+
+	if err := migrations.Run(ctx, pool); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	for id, want := range map[string]string{private: "private", public: "public"} {
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT visibility::text FROM trail_sessions WHERE id = $1 AND started_at IS NOT NULL`, id).Scan(&got); err != nil || got != want {
+			t.Fatalf("visibility = %q, %v, want %q", got, err, want)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO trail_sessions (user_id, started_at) VALUES ($1, now())`, userID); err != nil {
+		t.Fatalf("insert a session without a path: %v", err)
+	}
+
+	for reverted := ""; reverted != name; {
+		var err error
+		if reverted, err = migrations.Down(ctx, pool); err != nil {
+			t.Fatalf("Down() error = %v", err)
+		}
+	}
+	var privates, total int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE is_private), count(*) FROM trail_sessions`).Scan(&privates, &total); err != nil {
+		t.Fatalf("count sessions: %v", err)
+	}
+	if privates != 1 || total != 2 {
+		t.Fatalf("after Down: %d private of %d, want 1 of 2 (the one without a path is dropped)", privates, total)
+	}
+}
