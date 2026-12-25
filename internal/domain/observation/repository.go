@@ -21,6 +21,9 @@ type Repository interface {
 	// TrailVisible reports whether the trail exists and userID can see it:
 	// published, or theirs.
 	TrailVisible(ctx context.Context, trailID, userID string) (bool, error)
+	// OwnsTrailSession reports whether the trail session exists and belongs
+	// to userID.
+	OwnsTrailSession(ctx context.Context, sessionID, userID string) (bool, error)
 	// Create stores o with status pending and returns it, or
 	// ErrPhotoAlreadyObserved.
 	Create(ctx context.Context, o NewObservation) (Observation, error)

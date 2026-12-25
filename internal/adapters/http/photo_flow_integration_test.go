@@ -17,6 +17,7 @@ import (
 	"github.com/traily-org/server/internal/auth"
 	"github.com/traily-org/server/internal/domain/observation"
 	"github.com/traily-org/server/internal/domain/photo"
+	"github.com/traily-org/server/internal/domain/trailsession"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
@@ -51,11 +52,12 @@ func newPhotoFlow(t *testing.T) *reportFlow {
 	})
 
 	srv, err := http.NewServer(http.Deps{
-		Users:        http.NewUserHandler(users),
-		Auth:         http.NewAuthHandler(authService),
-		Photos:       http.NewPhotoHandler(photo.NewService(postgres.NewPhotoRepository(pool), store)),
-		Observations: http.NewObservationHandler(observation.NewService(postgres.NewObservationRepository(pool))),
-		Authenticate: middleware.Authenticate(authService),
+		Users:         http.NewUserHandler(users),
+		Auth:          http.NewAuthHandler(authService),
+		Photos:        http.NewPhotoHandler(photo.NewService(postgres.NewPhotoRepository(pool), store)),
+		Observations:  http.NewObservationHandler(observation.NewService(postgres.NewObservationRepository(pool))),
+		TrailSessions: http.NewTrailSessionHandler(trailsession.NewService(postgres.NewTrailSessionRepository(pool))),
+		Authenticate:  middleware.Authenticate(authService),
 	})
 	if err != nil {
 		t.Fatalf("NewServer() error = %v", err)

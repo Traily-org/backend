@@ -47,6 +47,7 @@ func newSpecServer(t *testing.T) *Server {
 		Photos:           NewPhotoHandler(&fakePhotoService{}),
 		Species:          NewSpeciesHandler(&fakeSpeciesService{}),
 		Observations:     NewObservationHandler(&fakeObservationService{}),
+		TrailSessions:    NewTrailSessionHandler(&fakeTrailSessionService{}),
 		Trails:           NewTrailHandler(&fakeTrailService{}),
 		Authenticate:     deny,
 		RequireModerator: deny,

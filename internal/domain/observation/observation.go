@@ -80,6 +80,9 @@ type Observation struct {
 	Species *SpeciesSummary
 	PhotoID *string
 	TrailID *string
+	// TrailSessionID is the hike during which the species was seen, nil once
+	// the session is deleted.
+	TrailSessionID *string
 	// Location is where the species was seen.
 	Location       Coordinate
 	AltitudeMeters *float64
@@ -120,6 +123,8 @@ type CreateInput struct {
 	Confidence     *float64
 	// TrailID is the trail hiked when the species was seen, if any.
 	TrailID *string
+	// TrailSessionID is the hike of the user going on at that time, if any.
+	TrailSessionID *string
 	// ObservedAt defaults to now.
 	ObservedAt *time.Time
 	// Visibility defaults to VisibilityPublic.

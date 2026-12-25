@@ -209,6 +209,27 @@ le bestiaire. Une observation non publique n'est visible que par son auteur. L'a
 changer l'espèce ou la visibilité (`PATCH`), ce qui remet la validation à « en attente » si
 l'espèce change, et peut la supprimer (`DELETE`) : la photo, elle, est gardée.
 
+### Sessions de rando
+
+Une session, c'est une rando faite par un utilisateur : quand, sur quel sentier, et ce que le
+téléphone a enregistré. Le téléphone choisit l'identifiant (UUID v4) et envoie deux fois
+`PUT /api/v1/trail-sessions/{id}` :
+
+1. au départ, avec `started_at` et le `trail_id` s'il y en a un ;
+2. à la fin, avec `ended_at`, `distance_meters`, `moving_time_seconds`, et si possible la
+   trace (`path`), les dénivelés, un petit texte (`note`) et la visibilité.
+
+Chaque envoi peut être rejoué après une coupure réseau sans créer de doublon, et l'envoi de
+fin suffit si celui du départ s'est perdu. Une session terminée n'est plus modifiée par `PUT` :
+un envoi en retard ne peut ni effacer la trace, ni rendre publique une rando repassée en privé.
+Un identifiant déjà pris par un autre compte donne `409`. Un sentier supprimé ou non visible est
+ignoré, pour ne pas perdre la rando.
+
+Une session est privée par défaut ; les autres ne la voient que terminée et publique. La trace
+n'est renvoyée que par `GET /api/v1/trail-sessions/{id}`, pas par l'historique
+(`GET /api/v1/users/me/trail-sessions`). `PATCH` change la note et la visibilité, `DELETE`
+supprime la session et garde ses observations, rattachées par `trail_session_id`.
+
 ### Rétention et sauvegarde des photos
 
 **Rétention.** L'API applique la politique de rétention toutes les

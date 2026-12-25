@@ -56,6 +56,7 @@ func (h *ObservationHandler) Create(c *gin.Context) {
 		AltitudeMeters: req.AltitudeMeters,
 		Confidence:     req.Confidence,
 		TrailID:        req.TrailID,
+		TrailSessionID: req.TrailSessionID,
 		ObservedAt:     req.ObservedAt,
 		Visibility:     observation.Visibility(req.Visibility),
 	}
@@ -200,6 +201,7 @@ type createObservationRequest struct {
 	AltitudeMeters *float64         `json:"altitude_meters"`
 	Confidence     *float64         `json:"confidence"`
 	TrailID        *string          `json:"trail_id" binding:"omitempty,uuid"`
+	TrailSessionID *string          `json:"trail_session_id" binding:"omitempty,uuid"`
 	ObservedAt     *time.Time       `json:"observed_at"`
 	Visibility     string           `json:"visibility" binding:"omitempty,oneof=private friends public"`
 }
@@ -236,6 +238,7 @@ type observationResponse struct {
 	Species          *observationSpeciesResponse `json:"species"`
 	PhotoID          *string                     `json:"photo_id"`
 	TrailID          *string                     `json:"trail_id"`
+	TrailSessionID   *string                     `json:"trail_session_id"`
 	Location         locationResponse            `json:"location"`
 	AltitudeMeters   *float64                    `json:"altitude_meters"`
 	Confidence       *float64                    `json:"confidence"`
@@ -252,6 +255,7 @@ func newObservationResponse(o observation.Observation) observationResponse {
 		UserID:           o.UserID,
 		PhotoID:          o.PhotoID,
 		TrailID:          o.TrailID,
+		TrailSessionID:   o.TrailSessionID,
 		Location:         locationResponse{Longitude: o.Location.Longitude, Latitude: o.Location.Latitude},
 		AltitudeMeters:   o.AltitudeMeters,
 		Confidence:       o.Confidence,

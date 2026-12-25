@@ -20,7 +20,8 @@ func NewService(repo Repository) *Service {
 
 // Create records an observation of in.UserID. The photo must be a confirmed
 // photo of the user, with no observation yet; the species, when given, must
-// be in the reference; the trail, when given, must be visible to the user.
+// be in the reference; the trail, when given, must be visible to the user;
+// the trail session, when given, must be theirs.
 func (s *Service) Create(ctx context.Context, in CreateInput) (Observation, error) {
 	if err := s.validate(&in); err != nil {
 		return Observation{}, err
@@ -49,6 +50,16 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Observation, erro
 		}
 		if !visible {
 			return Observation{}, ErrTrailNotFound
+		}
+	}
+
+	if in.TrailSessionID != nil {
+		owned, err := s.repo.OwnsTrailSession(ctx, *in.TrailSessionID, in.UserID)
+		if err != nil {
+			return Observation{}, err
+		}
+		if !owned {
+			return Observation{}, ErrTrailSessionNotFound
 		}
 	}
 
