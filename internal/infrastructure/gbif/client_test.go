@@ -223,11 +223,35 @@ func TestTaxref_WithoutFrenchName(t *testing.T) {
 	}
 }
 
+// TAXREF gives one name per territory: Réunion's and New Caledonia's differ.
+func TestTaxref_PrefersMetropolitanName(t *testing.T) {
+	const (
+		unknown = `{"vernacularName":"Amande glaciale","language":"fra"}`
+		reunion = `{"vernacularName":"Absinthe","language":"fra","country":"RE"}`
+		france  = `{"vernacularName":"Tanaisie commune, Sent-bon","language":"fra","country":"FR"}`
+	)
+	for names, want := range map[string]string{
+		unknown + "," + reunion + "," + france: "Tanaisie commune",
+		france + "," + unknown:                 "Tanaisie commune",
+		reunion + "," + unknown:                "Amande glaciale",
+		reunion:                                "Absinthe",
+	} {
+		c := newTestClient(t, routes(map[string]string{
+			"/species":                   `{"results":[{"key":1,"taxonID":"125474","rank":"SPECIES","taxonomicStatus":"ACCEPTED","kingdom":"Plantae"}]}`,
+			"/species/1/vernacularNames": `{"results":[` + names + `]}`,
+		}))
+		got, err := c.Taxref(context.Background(), "Tanacetum vulgare")
+		if err != nil || got.FrenchName != want {
+			t.Errorf("Taxref() with %s = %+v, %v, want %s", names, got, err, want)
+		}
+	}
+}
+
 func TestFrenchName_KeepsFirst(t *testing.T) {
 	for raw, want := range map[string]string{
-		"Dactyle aggloméré, Dactyle vulgaire":  "Dactyle aggloméré",
+		"Dactyle aggloméré, Dactyle vulgaire": "Dactyle aggloméré",
 		"Céraiste commun , Mouron d'alouette": "Céraiste commun",
-		"Ortie dioïque": "Ortie dioïque",
+		"Ortie dioïque":                       "Ortie dioïque",
 	} {
 		if got := firstName(raw); got != want {
 			t.Errorf("firstName(%q) = %q, want %q", raw, got, want)

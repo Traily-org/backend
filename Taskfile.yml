@@ -55,6 +55,11 @@ tasks:
     cmds:
       - docker compose exec api go run ./cmd/seed
 
+  species:fetch:
+    desc: rebuild the plants list (internal/speciesref/species.csv) from GBIF and TAXREF
+    cmds:
+      - go run ./cmd/species fetch
+
   docker:storage:check:
     desc: check that only the API key can access the storage bucket
     cmds:

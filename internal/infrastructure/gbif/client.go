@@ -210,20 +210,12 @@ func (c *Client) Taxref(ctx context.Context, name string) (TaxrefRecord, error) 
 	}
 
 	var names struct {
-		Results []struct {
-			VernacularName string `json:"vernacularName"`
-			Language       string `json:"language"`
-		} `json:"results"`
+		Results []vernacularName `json:"results"`
 	}
 	if err := c.get(ctx, speciesPath(best.Key)+"/vernacularNames", url.Values{"limit": {"100"}}, &names); err != nil {
 		return TaxrefRecord{}, err
 	}
-	for _, n := range names.Results {
-		if n.Language == "fra" {
-			record.FrenchName = firstName(n.VernacularName)
-			break
-		}
-	}
+	record.FrenchName = frenchName(names.Results)
 	return record, nil
 }
 
@@ -251,6 +243,38 @@ func bestUsage(usages []usage) (usage, bool) {
 		}
 	}
 	return best, bestScore > 0
+}
+
+// vernacularName is what a species is called in one language and territory.
+type vernacularName struct {
+	Name     string `json:"vernacularName"`
+	Language string `json:"language"`
+	// Country is an ISO 3166 code: RE is Réunion. It may be empty.
+	Country string `json:"country"`
+}
+
+// frenchName returns the French name used in metropolitan France, else one
+// without territory, else that of an overseas territory. It is empty when
+// there is none.
+func frenchName(names []vernacularName) string {
+	var best string
+	bestScore := 0
+	for _, n := range names {
+		if n.Language != "fra" {
+			continue
+		}
+		score := 1
+		switch n.Country {
+		case "FR":
+			score = 3
+		case "":
+			score = 2
+		}
+		if score > bestScore {
+			best, bestScore = firstName(n.Name), score
+		}
+	}
+	return best
 }
 
 // firstName keeps the most usual of the names TAXREF lists in one field:
