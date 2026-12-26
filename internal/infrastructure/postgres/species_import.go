@@ -4,10 +4,38 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/traily-org/server/internal/domain/species"
+)
+
+const (
+	// renameSpeciesQuery gives the name $1 to the row that already holds this
+	// species under another one: another case, or the former name of the same
+	// CD_NOM $2 or GBIF key $3. Rows whose name is listed too ($4, lowercase)
+	// are other species.
+	renameSpeciesQuery = `
+		UPDATE species SET scientific_name = $1, updated_at = now()
+		WHERE id = (
+			SELECT id FROM species
+			WHERE lower(scientific_name) = lower($1)
+				OR ((inpn_cd_nom = $2 OR gbif_taxon_key = $3) AND lower(scientific_name) <> ALL($4::text[]))
+			ORDER BY lower(scientific_name) = lower($1) DESC, inpn_cd_nom IS NOT DISTINCT FROM $2 DESC, id
+			LIMIT 1
+		) AND NOT EXISTS (SELECT 1 FROM species WHERE scientific_name = $1)`
+
+	// The identifiers are unique: those now given to another name ($1, with
+	// the identifiers $2) are taken off the row that held them.
+	freeCdNomsQuery = `
+		UPDATE species s SET inpn_cd_nom = NULL, updated_at = now()
+		FROM unnest($1::text[], $2::integer[]) AS ref(name, cd_nom)
+		WHERE s.inpn_cd_nom = ref.cd_nom AND s.scientific_name <> ref.name`
+	freeGBIFKeysQuery = `
+		UPDATE species s SET gbif_taxon_key = NULL, updated_at = now()
+		FROM unnest($1::text[], $2::bigint[]) AS ref(name, gbif_key)
+		WHERE s.gbif_taxon_key = ref.gbif_key AND s.scientific_name <> ref.name`
 )
 
 // importSpeciesQuery adds a species, or updates its imported columns when one
@@ -42,12 +70,16 @@ type ImportResult struct {
 }
 
 // ImportReference stores refs, all or none of them. A species already there,
-// found by its scientific name, only gets the columns of species.Reference:
+// found by its scientific name, else its identifiers, only gets the columns of species.Reference:
 // its description, protection level, rarity, seasons, area and picture are
 // kept. Species missing from refs are kept too.
 func (r *SpeciesRepository) ImportReference(ctx context.Context, refs []species.Reference) (ImportResult, error) {
 	var result ImportResult
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		renamed, err := reconcileSpecies(ctx, tx, refs)
+		if err != nil {
+			return err
+		}
 		for _, ref := range refs {
 			var inserted bool
 			err := tx.QueryRow(ctx, importSpeciesQuery,
@@ -57,6 +89,8 @@ func (r *SpeciesRepository) ImportReference(ctx context.Context, refs []species.
 				ref.GBIFTaxonKey, ref.INPNCdNom,
 			).Scan(&inserted)
 			switch {
+			case errors.Is(err, pgx.ErrNoRows) && renamed[ref.ScientificName]:
+				result.Updated++
 			case errors.Is(err, pgx.ErrNoRows):
 				result.Unchanged++
 			case err != nil:
@@ -73,4 +107,36 @@ func (r *SpeciesRepository) ImportReference(ctx context.Context, refs []species.
 		return ImportResult{}, err
 	}
 	return result, nil
+}
+
+// reconcileSpecies prepares the stored species for refs: it renames those that
+// refs names differently and frees the identifiers that changed owner. It
+// returns the new names.
+func reconcileSpecies(ctx context.Context, tx pgx.Tx, refs []species.Reference) (map[string]bool, error) {
+	names := make([]string, len(refs))
+	listed := make([]string, len(refs))
+	cdNoms := make([]int, len(refs))
+	gbifKeys := make([]int64, len(refs))
+	for i, ref := range refs {
+		names[i], listed[i] = ref.ScientificName, strings.ToLower(ref.ScientificName)
+		cdNoms[i], gbifKeys[i] = ref.INPNCdNom, ref.GBIFTaxonKey
+	}
+
+	renamed := map[string]bool{}
+	for _, ref := range refs {
+		tag, err := tx.Exec(ctx, renameSpeciesQuery, ref.ScientificName, ref.INPNCdNom, ref.GBIFTaxonKey, listed)
+		if err != nil {
+			return nil, fmt.Errorf("rename to %s: %w", ref.ScientificName, err)
+		}
+		if tag.RowsAffected() > 0 {
+			renamed[ref.ScientificName] = true
+		}
+	}
+	if _, err := tx.Exec(ctx, freeCdNomsQuery, names, cdNoms); err != nil {
+		return nil, fmt.Errorf("free the CD_NOMs: %w", err)
+	}
+	if _, err := tx.Exec(ctx, freeGBIFKeysQuery, names, gbifKeys); err != nil {
+		return nil, fmt.Errorf("free the GBIF keys: %w", err)
+	}
+	return renamed, nil
 }

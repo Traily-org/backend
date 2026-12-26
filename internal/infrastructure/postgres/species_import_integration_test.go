@@ -132,6 +132,76 @@ func TestImportReference_KeepsUnlistedSpecies(t *testing.T) {
 	getByName(t, pool, "Bellis perennis")
 }
 
+// GBIF or TAXREF may rename a species: its row, and the observations that
+// point to it, must follow.
+func TestImportReference_FollowsRename(t *testing.T) {
+	for name, rename := range map[string]func(*species.Reference){
+		"same CD_NOM and GBIF key": func(*species.Reference) {},
+		"same CD_NOM":              func(r *species.Reference) { r.GBIFTaxonKey = 42 },
+		"same GBIF key":            func(r *species.Reference) { r.INPNCdNom = 42 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testutil.NewPool(t)
+			importReference(t, pool, postgres.ImportResult{Inserted: 2}, ivy(), daisy())
+			before := getByName(t, pool, "Hedera helix")
+
+			renamed := ivy()
+			renamed.ScientificName = "Hedera nova"
+			rename(&renamed)
+			importReference(t, pool, postgres.ImportResult{Updated: 1, Unchanged: 1}, renamed, daisy())
+			if after := getByName(t, pool, "Hedera nova"); after.ID != before.ID || *after.INPNCdNom != renamed.INPNCdNom {
+				t.Errorf("renamed species = %+v, was %+v", after, before)
+			}
+			importReference(t, pool, postgres.ImportResult{Unchanged: 2}, renamed, daisy())
+		})
+	}
+}
+
+func TestImportReference_MovesIdentifiers(t *testing.T) {
+	pool := testutil.NewPool(t)
+	importReference(t, pool, postgres.ImportResult{Inserted: 2}, ivy(), daisy())
+	ivyID, daisyID := getByName(t, pool, "Hedera helix").ID, getByName(t, pool, "Bellis perennis").ID
+
+	a, b := ivy(), daisy()
+	a.INPNCdNom, b.INPNCdNom = b.INPNCdNom, a.INPNCdNom
+	a.GBIFTaxonKey, b.GBIFTaxonKey = b.GBIFTaxonKey, a.GBIFTaxonKey
+	importReference(t, pool, postgres.ImportResult{Updated: 2}, a, b)
+	if got := getByName(t, pool, "Hedera helix"); got.ID != ivyID || *got.INPNCdNom != a.INPNCdNom {
+		t.Errorf("ivy = %+v", got)
+	}
+	if got := getByName(t, pool, "Bellis perennis"); got.ID != daisyID || *got.INPNCdNom != b.INPNCdNom {
+		t.Errorf("daisy = %+v", got)
+	}
+}
+
+// The old and the new name are both there: the listed one gets the
+// identifiers, the other row is kept.
+func TestImportReference_BothNamesExist(t *testing.T) {
+	pool := testutil.NewPool(t)
+	importReference(t, pool, postgres.ImportResult{Inserted: 1}, ivy())
+	insertSpecies(t, pool, "Hedera nova", "Lierre", "flora")
+
+	renamed := ivy()
+	renamed.ScientificName = "Hedera nova"
+	importReference(t, pool, postgres.ImportResult{Updated: 1}, renamed)
+	if got := getByName(t, pool, "Hedera nova"); got.INPNCdNom == nil || *got.INPNCdNom != ivy().INPNCdNom {
+		t.Errorf("listed species = %+v", got)
+	}
+	if got := getByName(t, pool, "Hedera helix"); got.INPNCdNom != nil || got.GBIFTaxonKey != nil {
+		t.Errorf("former species = %+v, want no identifier", got)
+	}
+}
+
+// POST /observations ignores the case of names: so must the import.
+func TestImportReference_IgnoresCase(t *testing.T) {
+	pool := testutil.NewPool(t)
+	id := insertSpecies(t, pool, "hedera helix", "Lierre", "flora")
+	importReference(t, pool, postgres.ImportResult{Updated: 1}, ivy())
+	if got := getByName(t, pool, "Hedera helix"); got.ID != id {
+		t.Errorf("id = %s, want the existing row %s", got.ID, id)
+	}
+}
+
 func TestImportReference_RollsBack(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

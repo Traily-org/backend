@@ -201,8 +201,9 @@ docker compose -f docker-compose.prod.yml exec api ./traily-species import   # e
 La liste (800 plantes, avec leur nom français et leur classification) est embarquée dans le
 binaire : l'import n'a pas besoin d'internet. On peut le relancer sans risque. Il ajoute les
 plantes manquantes et met à jour les noms, la classification et les identifiants GBIF et INPN.
-Il ne supprime rien et ne touche pas aux autres colonnes (description, conseils, protection,
-rareté, saisons, image).
+Une plante renommée dans la liste garde sa ligne, donc ses observations. L'import ne supprime
+rien et ne touche pas aux autres colonnes (description, conseils, protection, rareté, saisons,
+image).
 
 `protection_level` vaut `none` pour toutes les plantes tant que TRA-90 n'est pas fait : cela ne
 veut pas dire qu'elles ne sont pas protégées.
