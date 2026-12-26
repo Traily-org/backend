@@ -60,6 +60,16 @@ tasks:
     cmds:
       - go run ./cmd/species fetch
 
+  species:import:
+    desc: store the plants list in the database (idempotent)
+    cmds:
+      - go run ./cmd/species import
+
+  docker:species:import:
+    desc: store the plants list in the database inside the dev container
+    cmds:
+      - docker compose exec api go run ./cmd/species import
+
   docker:storage:check:
     desc: check that only the API key can access the storage bucket
     cmds:

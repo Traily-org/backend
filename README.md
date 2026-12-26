@@ -187,6 +187,32 @@ Le mot de passe de ces comptes est la constante `Password` de `internal/seed/see
 La commande est idempotente (on peut la relancer) et refuse de tourner si
 `APP_ENV=production`.
 
+### Référentiel d'espèces
+
+La table `species` contient les plantes que l'app peut nommer. Sans elle, `POST /observations`
+refuse toutes les espèces. Pour la remplir, une fois la stack de dev lancée :
+
+```sh
+task docker:species:import   # dans le conteneur de dev
+task species:import          # en local, sans Docker
+docker compose -f docker-compose.prod.yml exec api ./traily-species import   # en prod
+```
+
+La liste (800 plantes, avec leur nom français et leur classification) est embarquée dans le
+binaire : l'import n'a pas besoin d'internet. On peut le relancer sans risque. Il ajoute les
+plantes manquantes et met à jour les noms, la classification et les identifiants GBIF et INPN.
+Il ne supprime rien et ne touche pas aux autres colonnes (description, conseils, protection,
+rareté, saisons, image).
+
+`protection_level` vaut `none` pour toutes les plantes tant que TRA-90 n'est pas fait : cela ne
+veut pas dire qu'elles ne sont pas protégées.
+
+`task species:fetch` régénère la liste depuis GBIF et TAXREF (environ 30 secondes, internet
+requis) : relire le diff de `internal/speciesref/species.csv` avant de le commiter. Pour garantir
+la présence d'une plante, ajouter son nom scientifique à `internal/speciesref/include.txt`. Les
+sources et leurs licences sont dans [SOURCES.md](internal/speciesref/SOURCES.md) : l'app doit
+citer TAXREF.
+
 ### Signalements
 
 - `POST /api/v1/reports` : un utilisateur connecté signale une photo, une
@@ -202,7 +228,7 @@ l'app appelle `POST /api/v1/observations` avec l'identifiant de la photo, la pos
 l'espèce : soit son `species_id`, soit le `scientific_name` renvoyé par l'identification.
 L'espèce peut aussi être omise si elle est inconnue. Une photo ne sert qu'à une seule
 observation, et elle doit appartenir à l'utilisateur. L'espèce doit exister dans le
-référentiel (`species`), qui reste vide tant que l'import (TRA-87) n'est pas fait.
+référentiel (`species`), rempli par [l'import](#référentiel-despèces).
 
 `GET /api/v1/users/me/observations?category=flora` alimente l'herbier, `fauna` et `insect`
 le bestiaire. Une observation non publique n'est visible que par son auteur. L'auteur peut

@@ -11,6 +11,7 @@ RUN go mod download
 COPY . .
 
 RUN go build -ldflags "-s -w" -o traily-backend ./cmd/main.go
+RUN go build -ldflags "-s -w" -o traily-species ./cmd/species
 
 FROM golang:1.25-alpine AS dev
 
@@ -30,7 +31,7 @@ FROM gcr.io/distroless/static-debian12
 
 WORKDIR /app
 
-COPY --from=builder /app/traily-backend .
+COPY --from=builder /app/traily-backend /app/traily-species ./
 
 EXPOSE 8080
 

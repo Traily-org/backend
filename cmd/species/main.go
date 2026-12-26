@@ -1,5 +1,6 @@
 // Command species maintains the species reference: "fetch" rebuilds the list
-// of plants from GBIF and TAXREF.
+// of plants from GBIF and TAXREF, "import" stores the list shipped with the
+// binary in the database. Importing is safe to repeat, production included.
 package main
 
 import (
@@ -11,12 +12,16 @@ import (
 	"path/filepath"
 
 	"github.com/charmbracelet/log"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/traily-org/server/internal/config"
 	"github.com/traily-org/server/internal/infrastructure/gbif"
+	"github.com/traily-org/server/internal/infrastructure/postgres"
 	"github.com/traily-org/server/internal/speciesref"
+	"github.com/traily-org/server/migrations"
 )
 
-const usage = "usage: species fetch [-out file]"
+const usage = "usage: species import | species fetch [-out file]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -33,9 +38,34 @@ func main() {
 		if err := fetch(ctx, gbif.New(gbif.DefaultURL), speciesref.Included(), *out); err != nil {
 			log.Fatalf("failed to fetch the species list: %v", err)
 		}
+	case "import":
+		pool, err := postgres.Connect(ctx, config.Load().DB.DSN())
+		if err != nil {
+			log.Fatalf("failed to connect to database: %v", err)
+		}
+		defer pool.Close()
+
+		result, err := importSpecies(ctx, pool)
+		if err != nil {
+			log.Fatalf("failed to import the species: %v", err)
+		}
+		log.Info("species imported", "added", result.Inserted, "updated", result.Updated, "unchanged", result.Unchanged)
 	default:
 		log.Fatal(usage)
 	}
+}
+
+// importSpecies stores the list shipped with the binary, after the pending
+// migrations.
+func importSpecies(ctx context.Context, pool *pgxpool.Pool) (postgres.ImportResult, error) {
+	refs, err := speciesref.Embedded()
+	if err != nil {
+		return postgres.ImportResult{}, err
+	}
+	if err := migrations.Run(ctx, pool); err != nil {
+		return postgres.ImportResult{}, fmt.Errorf("run migrations: %w", err)
+	}
+	return postgres.NewSpeciesRepository(pool).ImportReference(ctx, refs)
 }
 
 // fetch builds the species list from src and writes it to path. The list is
