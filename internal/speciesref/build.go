@@ -134,8 +134,8 @@ func mergeNames(candidates []*candidate) []*candidate {
 }
 
 // mergeCdNoms keeps one candidate per TAXREF species: the included one, whose
-// name the IA uses, else the accepted name, else the most observed. Two
-// included plants cannot be the same species.
+// name the IA uses, else the accepted name, else the most observed. It counts
+// the observations of all. Two included plants cannot be the same species.
 func mergeCdNoms(candidates []*candidate) ([]*candidate, error) {
 	better := func(a, b *candidate) bool {
 		if a.included != b.included {
@@ -148,8 +148,10 @@ func mergeCdNoms(candidates []*candidate) ([]*candidate, error) {
 	}
 
 	position := map[int]int{}
+	total := map[int]int{}
 	var merged []*candidate
 	for _, c := range candidates {
+		total[c.taxref.CdNom] += c.occurrences
 		i, ok := position[c.taxref.CdNom]
 		if !ok {
 			position[c.taxref.CdNom] = len(merged)
@@ -163,6 +165,9 @@ func mergeCdNoms(candidates []*candidate) ([]*candidate, error) {
 		if better(c, merged[i]) {
 			merged[i] = c
 		}
+	}
+	for _, c := range merged {
+		c.occurrences = total[c.taxref.CdNom]
 	}
 	return merged, nil
 }

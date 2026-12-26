@@ -158,6 +158,16 @@ func TestBuild_OneSpeciesPerCdNom(t *testing.T) {
 	expectNames(t, refs, "Bromopsis erecta")
 }
 
+// Two names of one species count together, or a common plant could miss the cut.
+func TestBuild_AddsUpNamesOfOneSpecies(t *testing.T) {
+	refs := build(t, 1, nil,
+		fakePlant{key: 9, name: "Hedera helix", count: 40, taxref: accepted(100787, "Lierre grimpant")},
+		fakePlant{key: 1, name: "Cirsium acaule", count: 30, taxref: synonym(91274, "Cirse sans tige")},
+		fakePlant{key: 2, name: "Cirsium acaulon", count: 20, taxref: accepted(91274, "Cirse sans tige")},
+	)
+	expectNames(t, refs, "Cirsium acaulon")
+}
+
 func TestBuild_SkipsWithoutFrenchNameOrTaxref(t *testing.T) {
 	refs := build(t, 1, nil,
 		fakePlant{key: 1, name: "Pentanema squarrosum", count: 90},
