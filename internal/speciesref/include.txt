@@ -1,0 +1,15 @@
+# Plantes toujours présentes dans le référentiel, même peu observées : celles
+# que l'IA peut reconnaître. Une observation d'une espèce absente du
+# référentiel est refusée par l'API.
+# Un nom scientifique par ligne, exactement comme l'IA le renvoie.
+# À compléter avec data/species_lists/catalog.txt du dépôt IA (225 noms).
+Achillea millefolium
+Bellis perennis
+Digitalis purpurea
+Leucanthemum vulgare
+Papaver rhoeas
+Plantago major
+Ranunculus acris
+Taraxacum officinale
+Trifolium pratense
+Urtica dioica

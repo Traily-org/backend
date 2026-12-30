@@ -1587,6 +1587,9 @@ components:
           description: How to observe the species without harming it.
         protection_level:
           type: string
+          description: |
+            `none` for every species until the protection statuses are imported
+            (TRA-90): it does not mean that the species is not protected.
           enum: [none, concern, vulnerable, endangered, strictly_protected]
         rarity:
           type: string

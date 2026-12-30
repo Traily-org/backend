@@ -17,6 +17,7 @@ import (
 	"github.com/traily-org/server/internal/auth"
 	"github.com/traily-org/server/internal/domain/observation"
 	"github.com/traily-org/server/internal/domain/photo"
+	"github.com/traily-org/server/internal/domain/species"
 	"github.com/traily-org/server/internal/domain/user"
 	"github.com/traily-org/server/internal/infrastructure/objectstore"
 	"github.com/traily-org/server/internal/infrastructure/postgres"
@@ -55,6 +56,7 @@ func newPhotoFlow(t *testing.T) *reportFlow {
 		Auth:         http.NewAuthHandler(authService),
 		Photos:       http.NewPhotoHandler(photo.NewService(postgres.NewPhotoRepository(pool), store)),
 		Observations: http.NewObservationHandler(observation.NewService(postgres.NewObservationRepository(pool))),
+		Species:      http.NewSpeciesHandler(species.NewService(postgres.NewSpeciesRepository(pool))),
 		Authenticate: middleware.Authenticate(authService),
 	})
 	if err != nil {
